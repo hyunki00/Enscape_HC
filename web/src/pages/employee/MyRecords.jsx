@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fmt } from "../../api.js";
+import QuickBooking from "../../components/QuickBooking.jsx";
 
 /* 사원: 내 개인차량 기록 · 월별 경비 정산서 [담당: A]
    이름은 ERP 조직도에서 고른다(연결 안 되면 직접 입력). 로그인이 아니라 시연용 선택. */
@@ -49,7 +50,8 @@ export default function MyRecords() {
 
   return (
     <>
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginTop: 16 }}>
+      <QuickBooking />
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginTop: 24 }}>
         <h1>내 개인차량 기록</h1>
         <div className="record-actions">
           <Link className="btn btn-s" to="/m">휴대폰 화면으로 기록</Link>

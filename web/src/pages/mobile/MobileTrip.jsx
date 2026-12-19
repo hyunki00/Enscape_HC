@@ -164,7 +164,7 @@ export default function MobileTrip() {
   const [newCar, setNewCar] = useState(null);                      // 개인차량 등록 폼 {plate, model}
   const [user, setUser] = useState({ user_name: "", dept: "" });
   const [people, setPeople] = useState({ source: "temp", users: [] });
-  const [projects, setProjects] = useState({ source: "temp", projects: [] });
+  const [projects, setProjects] = useState({ source: "erp", projects: [], state: "idle" });
   const [lists, setLists] = useState({ accounts: [], sub_accounts: {}, trip_types: [], companies: [] });
   const [rate, setRate] = useState(190);
   const [info, setInfo] = useState({ origin: "본사", project: "" }); // 출발 전 입력
@@ -179,15 +179,26 @@ export default function MobileTrip() {
   const [saved, setSaved] = useState(false);
 
   const loadVehicles = () => api.vehicles().then(setVehicles);
-  const timer = useRef();
-  const searchProjects = (q) => {                                  // 입력이 멈추면 0.3초 뒤 ERP 검색
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => api.projects(q.trim()).then((r) => r.projects.length && setProjects(r)).catch(() => {}), 300);
-  };
+  useEffect(() => {
+    const q = info.project.trim();
+    let active = true;
+    if (q.length < 2) {
+      setProjects({ source: "erp", projects: [], state: "idle" });
+      return;
+    }
+    setProjects({ source: "erp", projects: [], state: "searching" });
+    const timer = setTimeout(() => {
+      api.projects(q.slice(0, 50)).then(r => {
+        if (active) setProjects(r);
+      }).catch(() => {
+        if (active) setProjects({ source: "temp", projects: [], state: "unavailable" });
+      });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [info.project]);
   useEffect(() => {
     loadVehicles();
     api.orgUsers("").then(setPeople).catch(() => {});
-    api.projects("").then(setProjects).catch(() => {});
     api.lists().then(setLists).catch(() => {});
     api.health().then((h) => setRate(h.fuel_rate)).catch(() => {});
   }, []);
@@ -266,9 +277,9 @@ export default function MobileTrip() {
               </div>
             )}
             <Field label="출발지"><input className="inp" value={info.origin} onChange={(e) => setInfo({ ...info, origin: e.target.value })} /></Field>
-            <Field label="프로젝트" hint={projects.source === "erp" ? "ERP 프로젝트 · 번호나 이름 2자 이상 입력" : "프로젝트 연결 전 · 임시 목록"}>
+            <Field label="프로젝트" hint={({ idle: "ERP 프로젝트 · 번호나 이름 2자 이상 입력", searching: "ERP 검색 중…", ok: `검색 결과 ${projects.projects.length}건 · 목록에서 선택`, empty: "일치하는 프로젝트가 없어요", unrecognized: "ERP 응답 형식을 확인해야 해요", unavailable: "ERP 검색 연결 실패 · 직접 입력 가능" })[projects.state] || "프로젝트 번호나 이름을 입력해 주세요"}>
               <input className="inp" list="projects" value={info.project} autoComplete="off" placeholder="선택 안 함"
-                onChange={(e) => { const q = e.target.value; setInfo({ ...info, project: q }); searchProjects(q); }} />
+                onChange={(e) => setInfo({ ...info, project: e.target.value })} />
               <datalist id="projects">{projects.projects.map((p) => <option key={p.code + p.name} value={p.name}>{p.code}</option>)}</datalist>
             </Field>
           </section>

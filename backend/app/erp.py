@@ -178,20 +178,87 @@ def people() -> list[dict] | None:
 
 
 # ───────────── 프로젝트 ─────────────
-def search_projects(q: str, limit: int = 10) -> list[dict] | None:
-    q = q.strip()
-    if len(q) < 2:
-        return []
-    j = get("/projects/search", {"q": q[:50], "limit": max(1, min(limit, 10))}, ttl=60)
-    if j is None:
+def _parse_projects(payload, limit=10):
+    """프로젝트 응답의 중첩 래퍼와 camelCase/snake_case 필드를 정규화.
+    값은 로그에 남기지 않고 원본 후보 건수와 추출 건수만 반환한다."""
+    def norm(key):
+        return str(key).replace("_", "").replace("-", "").replace(" ", "").lower()
+
+    def value(node, keys):
+        for key in keys:
+            v = node.get(norm(key))
+            if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip():
+                return str(v).strip()
         return None
-    out = []
-    for p in _items(j):
-        if isinstance(p, dict):
-            code, name = _pick(p, PROJ_CODE), _pick(p, PROJ_NAME)
-            if code or name:
-                out.append({"code": code or "", "name": name or code})
-    return out
+
+    code_keys = ("projectNo", "projectNumber", "projectCode", "projectId", "projectNum",
+                 "prjNo", "prjCode", "prjNum", "pjtNo", "pjtCode", "projNo", "projCode",
+                 "projectCd", "prjCd", "pjtCd", "projCd", "프로젝트번호", "프로젝트코드", "프로젝트ID")
+    name_keys = ("projectName", "projectNm", "projectTitle", "prjName", "prjNm", "pjtName",
+                 "pjtNm", "projName", "projNm", "프로젝트명", "프로젝트이름")
+    wrappers = {norm(k) for k in ("data", "result", "results", "items", "list", "rows",
+        "projects", "projectList", "project", "records", "content", "payload", "response",
+        "searchResults", "searchResult", "projectResults", "entries", "value", "values")}
+    metadata = {norm(k) for k in ("meta", "metadata", "pagination", "pageInfo", "errors", "error",
+        "warnings", "message", "status", "links", "facets", "summary", "total", "count")}
+    out, seen = [], set()
+    raw_count = 0
+    recognized = False
+
+    def walk(node, row_context=False):
+        nonlocal raw_count, recognized
+        if isinstance(node, list):
+            recognized = True
+            for item in node:
+                if isinstance(item, (dict, list)):
+                    walk(item, True)
+                else:
+                    raw_count += 1
+            return
+        if not isinstance(node, dict):
+            return
+        normalized = {norm(k): v for k, v in node.items()}
+        code, name = value(normalized, code_keys), value(normalized, name_keys)
+        children = [(k, v) for k, v in normalized.items()
+                    if k not in metadata and isinstance(v, (dict, list))]
+        has_wrapper = any(k in wrappers for k, _ in children)
+        if code or name or (row_context and not has_wrapper and not children):
+            raw_count += 1
+            recognized = True
+            # 일반 code/id/name/title은 실제 행에서만 허용하여 응답 상태값을 제외한다.
+            if row_context or code or name:
+                name = name or value(normalized, ("name", "title", "label", "nm"))
+                code = code or value(normalized, ("code", "number", "no", "cd"))
+                if not code and name:
+                    code = value(normalized, ("id",))
+                if (code or name) and not (not name and ("message" in normalized or "status" in normalized)):
+                    key = (code or "", name or code)
+                    if key not in seen:
+                        seen.add(key)
+                        out.append({"code": key[0], "name": key[1]})
+            return
+        for _, child in children:
+            walk(child, row_context or isinstance(child, list))
+
+    walk(payload, isinstance(payload, list))
+    return out[:limit], raw_count, recognized
+
+
+def search_projects_details(q: str, limit: int = 10):
+    q = q.strip()
+    limit = max(1, min(limit, 10))
+    if len(q) < 2:
+        return [], {"state": "idle", "raw_count": 0, "parsed_count": 0}
+    j = get("/projects/search", {"q": q[:50], "limit": limit}, ttl=60)
+    if j is None:
+        return None, {"state": "unavailable", "raw_count": None, "parsed_count": 0}
+    out, raw_count, recognized = _parse_projects(j, limit)
+    state = "ok" if out else "empty" if recognized and raw_count == 0 else "unrecognized"
+    return out, {"state": state, "raw_count": raw_count, "parsed_count": len(out)}
+
+
+def search_projects(q: str, limit: int = 10) -> list[dict] | None:
+    return search_projects_details(q, limit)[0]
 
 
 # ───────────── 법인차량 ─────────────

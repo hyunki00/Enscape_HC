@@ -36,10 +36,11 @@ def org_users(q: str = ""):
 @router.get("/api/projects")
 def projects(q: str = "", limit: int = 10):
     """프로젝트 번호 또는 이름 일부로 검색 (ERP는 2자 이상)."""
-    found = erp.search_projects(q, limit) if erp.configured() else None
+    found, diagnostics = erp.search_projects_details(q, limit) if erp.configured() else (
+        None, {"state": "unavailable", "raw_count": None, "parsed_count": 0})
     if found is None:
-        return {"source": "temp", "projects": [p for p in TEMP_PROJECTS if q in p["code"] or q in p["name"]]}
-    return {"source": "erp", "projects": found}
+        return {"source": "temp", "projects": [], **diagnostics}
+    return {"source": "erp", "projects": found, **diagnostics}
 
 
 # ───────────── 선택 목록 (개인경비 양식 '목록' 시트 + ERP 비용 계정) ─────────────
