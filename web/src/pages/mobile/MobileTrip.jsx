@@ -199,7 +199,7 @@ export default function MobileTrip() {
                 <Field label="경유지 (해당 시)"><input className="inp" value={form.via || ""} onChange={set("via")} /></Field>
                 <Field label="업체명"><select className="inp" value={form.company || ""} onChange={set("company")}>
                   <option value="">선택</option>{lists.companies.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
                   <Field label="외근/출장"><select className="inp" value={form.trip_type || ""} onChange={set("trip_type")}>
                     {lists.trip_types.map((c) => <option key={c} value={c}>{label(c)}</option>)}</select></Field>
                   <Field label="계정과목"><select className="inp" value={form.account || ""} onChange={set("account")}>
@@ -240,7 +240,7 @@ export default function MobileTrip() {
                 <Tabs value={manualFuel ? "m" : "a"} onChange={(k) => setManualFuel(k === "m")} items={[["a", `유류비 자동 (${rate}원/km)`], ["m", "유류비 직접 입력"]]} />
                 {manualFuel ? <Money label="유류비" value={form.fuel_manual} onChange={set("fuel_manual")} />
                             : <p style={{ margin: 0 }}>유류환산 <b>{fmt(autoFuel)}원</b> <span style={{ color: "var(--text-muted)", fontSize: 14 }}>({fmt(Math.max(distance || 0, 0))}km × {rate}원)</span></p>}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
                   <Money label="통행료" value={form.toll} onChange={set("toll")} />
                   <Money label="주차요금" value={form.parking} onChange={set("parking")} />
                   <Money label="일비" value={form.daily_allowance} onChange={set("daily_allowance")} />
@@ -250,7 +250,7 @@ export default function MobileTrip() {
               </>
             ) : (
               <>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
                   <Field label="주유량 (ℓ)"><input className="inp num" inputMode="decimal" value={form.fuel_liter ?? ""} placeholder="0"
                     onChange={(e) => set("fuel_liter")(e.target.value === "" ? null : Math.max(0, Number(e.target.value.replace(/[^\d.]/g, ""))))} /></Field>
                   <Money label="주유 금액" value={form.fuel_amount} onChange={set("fuel_amount")} />
