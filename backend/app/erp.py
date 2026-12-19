@@ -79,48 +79,102 @@ def _items(j) -> list:
 
 
 # ───────────── 조직도 ─────────────
-def people() -> list[dict] | None:
-    """[{name, dept}] (재직자). ERP를 못 쓰면 None."""
-    j = get("/org-chart")
-    if j is None:
+def _parse_people(j) -> list[dict]:
+    """조직도 응답의 중첩 객체, 부서 트리, 직원 이름 목록을 정규화한다."""
+    out, seen = [], set()
+
+    def norm(key):
+        return str(key).replace("_", "").replace("-", "").replace(" ", "").lower()
+
+    def lookup(node, keys):
+        values = {norm(k): v for k, v in node.items()}
+        for key in keys:
+            value = values.get(norm(key))
+            if isinstance(value, str) and value.strip():
+                return value.strip()
         return None
-    out: list[dict] = []
+
+    member_keys = {norm(k) for k in (*MEMBERS, "employeeList", "memberList", "staffList",
+        "userList", "activeEmployees", "activeMembers", "activeEmployeeNames", "workerNames",
+        "workers", "personnel", "재직자명", "직원", "직원명", "직원목록", "구성원", "사원", "사원명")}
+    dept_keys = ("department_name", "dept_name", "department", "dept", "team",
+                 "orgName", "orgNm", "departmentNm", "deptNm", "deptTitle",
+                 "teamName", "groupName", "부서", "부서명", "조직명")
+    person_keys = (*NAME, "employeeNm", "empName", "empNm", "memberNm", "userNm",
+                   "personName", "displayName", "workerName", "직원명", "사원명")
+    wrappers = {norm(k) for k in ("data", "result", "results", "items", "list", "rows",
+        "orgChart", "organization", "orgTree", "tree", "root", "departments", "departmentList",
+        "children", "childDepartments", "subDepartments", "nodes", "groups", "teams", "divisions")}
+    metadata = {norm(k) for k in ("status", "success", "message", "code", "id", "total",
+        "count", "level", "path", "description", "departmentPath", "roles", "permissions",
+        "parentId", "departmentCode", "deptCode", "tags", "metadata")}
 
     def add(name, dept):
-        if name and not any(p["name"] == name and p["dept"] == dept for p in out):
-            out.append({"name": name, "dept": dept or ""})
+        if not isinstance(name, str) or not name.strip():
+            return
+        key = (name.strip(), (dept or "").strip())
+        if key not in seen:
+            seen.add(key)
+            out.append({"name": key[0], "dept": key[1]})
 
-    def walk(node, dept=None):
+    def walk(node, dept=None, member_context=False, dept_context=False):
         if isinstance(node, list):
-            for x in node:
-                walk(x, dept)
+            for item in node:
+                walk(item, dept, member_context, dept_context)
+            return
+        if isinstance(node, str):
+            if member_context:
+                add(node, dept)
             return
         if not isinstance(node, dict):
             return
-        low = {str(k).lower(): v for k, v in node.items()}
-        has_members = any(isinstance(low.get(k), list) for k in MEMBERS)
-        child_lists = [v for k, v in low.items() if isinstance(v, list) and k not in MEMBERS]
-        is_dept = has_members or any(any(isinstance(c, dict) for c in v) for v in child_lists)
-        here = (_pick(node, DEPT) if is_dept else None) or dept
-        if not is_dept:                                           # 사람 한 명 {"name":..., "department":...}
-            add(_pick(node, NAME), _pick(node, ("department_name", "dept_name", "department", "dept", "부서")) or dept)
-            return
-        for k in MEMBERS:
-            for m in low.get(k) or []:
-                if isinstance(m, str):
-                    add(m.strip(), here)
-                elif isinstance(m, dict):
-                    add(_pick(m, NAME), _pick(m, ("department_name", "dept_name", "department", "dept")) or here)
-        for v in child_lists:
-            walk(v, here)
-        # {"개발팀": ["홍길동", ...]} 같은 부서명 → 이름 목록 사전
-        for k, v in node.items():
-            if isinstance(v, list) and v and all(isinstance(x, str) for x in v) and str(k).lower() not in MEMBERS:
-                for name in v:
-                    add(name.strip(), str(k))
+
+        pairs = [(norm(k), k, v) for k, v in node.items()]
+        has_members = any(k in member_keys and isinstance(v, (list, dict)) for k, _, v in pairs)
+        has_children = any(k in wrappers and isinstance(v, (list, dict)) for k, _, v in pairs)
+        explicit_dept = lookup(node, dept_keys)
+        explicit_person = lookup(node, tuple(k for k in person_keys if k != "name"))
+        generic_name = lookup(node, ("name", "title", "label"))
+        # 부서 노드의 name은 직원으로 취급하지 않는다.
+        is_dept = has_members or (has_children and not member_context) or (
+            dept_context and not member_context and not explicit_person and not
+            (generic_name and explicit_dept))
+        here = explicit_dept or (generic_name if is_dept else None) or dept
+        if not is_dept:
+            name = explicit_person or (generic_name if member_context or explicit_dept or dept else None)
+            if name:
+                add(name, explicit_dept or dept)
+
+        for k, raw, value in pairs:
+            if k in metadata:
+                continue
+            if k in member_keys:
+                if isinstance(value, (list, dict)):
+                    walk(value, here, True)
+                continue
+            if k in wrappers:
+                walk(value, here, member_context, not member_context)
+                continue
+            if isinstance(value, dict):
+                # 미지의 래퍼 객체도 재귀적으로 탐색한다.
+                walk(value, here, member_context)
+            elif isinstance(value, list):
+                if value and all(isinstance(x, str) for x in value):
+                    # 부서명 → 이름 목록 사전. 구조/메타데이터 문자열은 제외.
+                    if not is_dept and not member_context and not explicit_person and not generic_name:
+                        for name in value:
+                            add(name, str(raw))
+                else:
+                    walk(value, here, member_context)
 
     walk(j)
     return out
+
+
+def people() -> list[dict] | None:
+    """[{name, dept}] (재직자). ERP 요청 실패는 None."""
+    j = get("/org-chart")
+    return None if j is None else _parse_people(j)
 
 
 # ───────────── 프로젝트 ─────────────
@@ -190,6 +244,7 @@ def status() -> dict:
     p, v, c = people(), vehicles(), expense_categories()
     return {"configured": True,
             "org_chart": p is not None, "people": len(p or []),
+            "org_chart_parsed": bool(p),
             "vehicles": v is not None, "vehicle_count": len(v or []),
             "expense_categories": c is not None, "category_count": len(c or []),
             "projects": search_projects("프로젝") is not None or search_projects("PR") is not None}
