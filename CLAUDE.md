@@ -140,10 +140,12 @@ cd backend; pytest -q
 
 ```
 CLAUDE.md            ← 이 파일 (작업 기준)
+Dockerfile           배포용 (웹 빌드 + API 한 컨테이너) — docs/DEPLOY.md
 README.md            실행 방법 · 시연 규칙
 .env.example         환경변수 목록 (AI 주소 · 키 · 모델, CORS, 유류비 단가)
 backend/
   app/main.py        앱 생성 · 라우터 연결 · /api/health
+  app/serve.py       배포용 진입점: API + 빌드된 웹을 한 주소로, 엑셀 양식 복원 (docs/DEPLOY.md)
   app/routers/       기능별 API (담당은 §1-1)
     trips.py         운행 기록 · 사진 · AI 판독 · 시작/종료/수정/확인 · 목록
     reservations.py  예약 (겹침 409)
@@ -357,7 +359,7 @@ LLM_REASONING_EFFORT=none
 4. 예약 **변경**(M-08, W-06) + 차량별 시간표 보기(시안 참고)
 5. 출발 · 도착 **일시 수정**(M-04, M-05), 경비 음수 검증
 6. 프로젝트 · 조직도 선택 UI (임시 목록, `GET /api/projects`, `/api/org/users`)
-7. **배포** (15:30 전) — 지금 쓰는 AI로. 서비스 주소가 로그인 없이 열리는지, DB · 사진이 유지되는지 확인 (Render · Railway 등 + 프론트 Vercel, 또는 한 서버)
+7. **배포** (15:30 전) — 지금 쓰는 AI로. 준비 완료: `Dockerfile` + `app/serve.py`, 절차는 **`docs/DEPLOY.md`** (Render, 한 주소)
 8. **로컬 LLM 버전 리허설** (15:00 키 받은 뒤) — 노트북에서 `.env`만 바꿔 실행, 시연 녹화 → 드라이브 폴더
 9. 16:00 평가 데이터로 최초 인식값 검증 → 16:20 전 제출 (서비스 주소 · 저장소 · 드라이브 폴더)
 10. (선택) 정비 알림 · 운영 통계 · 주유 영수증
