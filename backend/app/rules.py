@@ -1,5 +1,6 @@
 """검증 규칙 (과제 안내 4장 '확인할 상황'). 화면 · 엑셀 · 테스트가 모두 이 함수를 쓴다."""
 from datetime import datetime
+from math import isfinite
 
 # 경고 코드 → (등급, 화면 문구). 등급: bad(위험) · warn(경고) · info(정보)
 MESSAGES = {
@@ -11,6 +12,8 @@ MESSAGES = {
     "PHOTO_REUSED": ("warn", "다른 운행에 쓴 사진과 같은 사진이에요"),
     "DUPLICATE_TRIP": ("warn", "같은 차량 · 같은 시각의 운행이 이미 있어요 (중복 의심)"),
     "ODO_GAP": ("info", "직전 운행의 도착 ODO와 이번 출발 ODO가 달라요"),
+    "INVALID_EXPENSE": ("bad", "경비는 0 이상의 숫자로 입력해 주세요"),
+    "INVALID_ODO": ("bad", "누적 주행거리는 0 이상의 정수로 입력해 주세요"),
     "AI_EDITED": ("info", "AI 인식값을 사용자가 수정했어요"),
 }
 
@@ -18,6 +21,11 @@ MESSAGES = {
 def check_trip(trip, others=(), prev_end_odo: int | None = None) -> list[dict]:
     """trip: db.Trip. others: 같은 차량의 다른 운행들. prev_end_odo: 같은 차량 직전 운행의 도착 ODO."""
     codes = []
+    invalid = invalid_trip_values(trip)
+    if any(k in EXPENSE_FIELDS for k in invalid):
+        codes.append("INVALID_EXPENSE")
+    if any(k in ODO_FIELDS for k in invalid):
+        codes.append("INVALID_ODO")
     if trip.status == "done" and (trip.start_odo is None or trip.end_odo is None):
         codes.append("ODO_MISSING")
     if trip.start_odo is not None and trip.end_odo is not None:
@@ -59,3 +67,20 @@ def overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datet
 def fuel_cost(distance_km: int | None, rate: int) -> int:
     """개인차량 유류환산 금액 = 거리 × 단가 (예: 128 × 190 = 24,320원)."""
     return max(distance_km or 0, 0) * rate
+
+
+# TripPatch에서도 이 공통 함수를 호출하면 저장 전 검증이 가능하다.
+EXPENSE_FIELDS = ("fuel_liter", "fuel_amount", "toll", "parking", "daily_allowance", "holiday_pay", "other_expense")
+ODO_FIELDS = ("start_odo", "end_odo")
+
+def invalid_trip_values(values) -> list[str]:
+    """기존 운행 객체 또는 수정 payload에서 음수·문자열·NaN·소수 ODO/금액을 검출."""
+    invalid = []
+    for field in ODO_FIELDS + EXPENSE_FIELDS:
+        value = values.get(field) if isinstance(values, dict) else getattr(values, field, None)
+        if value is None:
+            continue
+        if (isinstance(value, bool) or not isinstance(value, (int, float)) or
+            value < 0 or value > 9_223_372_036_854_775_807 or not isfinite(value) or (field != "fuel_liter" and value != int(value))):
+            invalid.append(field)
+    return invalid

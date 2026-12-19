@@ -1,56 +1,114 @@
-"""회사 엑셀 양식(backend/templates)에 그대로 채워 넣는다. 서식 · 열 순서 · 수식은 건드리지 않는다."""
+"""원본 회사 양식에 값만 채운다. 원본 파일 자체는 수정하지 않는다."""
 import io
+from copy import copy
 from datetime import datetime
 
 from openpyxl import load_workbook
+from openpyxl.formula.translate import Translator
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from .config import TEMPLATE_DIR
 
-CORP_FIRST_ROW, CORP_LAST_ROW = 5, 31         # 운행기록부: 5행부터 27줄
-PERS_FIRST_ROW, PERS_LAST_ROW = 10, 81        # 개인경비 내역서: 10행부터 (J=유류환산, P=합계, B=요일은 양식 수식)
+CORP_FIRST_ROW, CORP_LAST_ROW = 5, 31
+# 원본의 실제 데이터/수식과 인쇄영역은 80행까지.
+PERS_FIRST_ROW, PERS_LAST_ROW = 10, 80
+
+
+def _copy_row(ws, source, dest, columns):
+    for col in range(1, columns + 1):
+        a, b = ws.cell(source, col), ws.cell(dest, col)
+        b._style = copy(a._style)
+        if a.data_type == "f":
+            b.value = Translator(a.value, origin=a.coordinate).translate_formula(b.coordinate)
+    if ws.row_dimensions[source].height is not None:
+        ws.row_dimensions[dest].height = ws.row_dimensions[source].height
+
+
+def _text(ws, address, value):
+    """사용자 입력이 '='로 시작해도 엑셀 수식으로 해석되지 않게 한다."""
+    cell = ws[address]
+    cell.value = value
+    if isinstance(value, str):
+        cell.data_type = "s"
 
 
 def corporate_log(vehicle, trips) -> bytes:
-    """법인차량 운행기록부. trips는 출발 시각 순. 27건을 넘으면 넘는 만큼 잘림 → 화면에서 기간을 나눠 받기."""
+    """27건이 넘어도 마지막 데이터 행의 서식을 복제하여 모두 출력한다."""
     wb = load_workbook(TEMPLATE_DIR / "corporate_log.xlsx")
     ws = wb.active
-    ws["A1"] = f"업무용 차량 운행기록부 ({vehicle.plate} / {vehicle.model})"
-    for i, t in enumerate(trips[: CORP_LAST_ROW - CORP_FIRST_ROW + 1]):
-        r = CORP_FIRST_ROW + i
+    _text(ws, "A1", f"업무용 차량 운행기록부 ({vehicle.plate} / {vehicle.model})")
+    trips = list(trips)
+    last = max(CORP_LAST_ROW, CORP_FIRST_ROW + len(trips) - 1)
+    for r in range(CORP_LAST_ROW + 1, last + 1):
+        _copy_row(ws, CORP_LAST_ROW, r, 12)
+    for r, t in enumerate(trips, CORP_FIRST_ROW):
         ws[f"A{r}"] = t.start_at.strftime("%m/%d") if t.start_at else "/"
         ws[f"B{r}"] = t.start_at.strftime("%H:%M") if t.start_at else None
         ws[f"C{r}"] = t.end_at.strftime("%m/%d") if t.end_at else "/"
         ws[f"D{r}"] = t.end_at.strftime("%H:%M") if t.end_at else None
-        ws[f"E{r}"] = t.dept
-        ws[f"F{r}"] = t.user_name
-        ws[f"G{r}"] = t.start_odo
-        ws[f"H{r}"] = t.end_odo
-        ws[f"I{r}"] = t.distance
-        ws[f"J{r}"] = t.destination
-        ws[f"K{r}"] = f"{t.fuel_liter:g} / {t.fuel_amount:,}" if t.fuel_liter and t.fuel_amount else "/"
-        ws[f"L{r}"] = t.card_type
+        _text(ws, f"E{r}", t.dept)
+        _text(ws, f"F{r}", t.user_name)
+        ws[f"G{r}"], ws[f"H{r}"], ws[f"I{r}"] = t.start_odo, t.end_odo, t.distance
+        _text(ws, f"J{r}", t.destination)
+        liters = f"{t.fuel_liter:g}" if t.fuel_liter is not None else "-"
+        amount = f"{t.fuel_amount:,}" if t.fuel_amount is not None else "-"
+        ws[f"K{r}"] = f"{liters} / {amount}" if t.fuel_liter is not None or t.fuel_amount is not None else "/"
+        _text(ws, f"L{r}", t.card_type)
+    if last > CORP_LAST_ROW:
+        ws.print_area = f"A1:L{last}"
+        ws.print_title_rows = "1:4"
     return _save(wb)
 
 
+def _restore_dropdowns(ws, last):
+    """원본 x14 유효성 검사는 openpyxl이 제거하므로 표준 목록 검사로 복원한다."""
+    rules = [
+        (f"C10:C{last}", "'목록'!$A$2:$A$8"),
+        (f"D10:D{last}", "'목록'!$C$2:$C$5"),
+        ("E10", "'목록'!$E$2:$E$38"),
+        (f"E11:E{last}", "'목록'!$E$2:$E$37"),
+    ]
+    for cell_range, source in rules:
+        # INDIRECT는 다른 시트의 목록 참조를 Excel에서도 허용한다.
+        dv = DataValidation(type="list", formula1=f'INDIRECT("{source}")', allow_blank=True,
+                            showErrorMessage=True, showInputMessage=True, showDropDown=False)
+        dv.errorTitle = "목록 확인"
+        dv.error = "목록에 있는 항목을 선택해 주세요."
+        ws.add_data_validation(dv)
+        dv.add(cell_range)
+
+
 def personal_expense(user_name, dept, trips, rate: int) -> bytes:
-    """개인차량 경비 정산서. 유류환산(J) · 행 합계(P) · 월 합계(7행)는 양식의 수식이 계산한다."""
+    """유류환산(J), 요일(B), 합계(P)는 원본 수식으로 계산한다."""
     wb = load_workbook(TEMPLATE_DIR / "personal_expense.xlsx")
-    ws = wb.worksheets[0]
-    ws["A4"], ws["B4"] = dept, user_name
-    ws["R6"] = rate                                        # 금월 유류비 기준 (원/km)
-    for i, t in enumerate(trips[: PERS_LAST_ROW - PERS_FIRST_ROW + 1]):
-        r = PERS_FIRST_ROW + i
+    ws = wb["개인경비 청구 내역서"]
+    _text(ws, "A4", dept)
+    _text(ws, "B4", user_name)
+    ws["R6"] = rate
+    trips = list(trips)
+    last = max(PERS_LAST_ROW, PERS_FIRST_ROW + len(trips) - 1)
+    # 원본의 81행 이후 여백을 밀어내고 새 데이터 행에 수식/서식을 복제한다.
+    if last > PERS_LAST_ROW:
+        ws.insert_rows(PERS_LAST_ROW + 1, last - PERS_LAST_ROW)
+        for r in range(PERS_LAST_ROW + 1, last + 1):
+            _copy_row(ws, PERS_LAST_ROW, r, 18)
+        if last > 120:
+            for col in "IJKLMNOP":
+                ws[f"{col}7"] = f"=SUM({col}8:{col}{last})"
+        ws.print_area = f"A1:R{last}"
+    _restore_dropdowns(ws, last)
+    for r, t in enumerate(trips, PERS_FIRST_ROW):
         ws[f"A{r}"] = t.start_at.date() if t.start_at else None
         ws[f"A{r}"].number_format = "yyyy-mm-dd"
-        ws[f"C{r}"] = t.account
-        ws[f"D{r}"] = t.trip_type
-        ws[f"E{r}"] = t.company
-        ws[f"F{r}"], ws[f"G{r}"], ws[f"H{r}"] = t.origin, t.via, t.destination
-        ws[f"I{r}"] = max(t.distance or 0, 0)
+        for c, key in {"C":"account", "D":"trip_type", "E":"company", "F":"origin",
+                       "G":"via", "H":"destination", "Q":"project", "R":"memo"}.items():
+            _text(ws, f"{c}{r}", getattr(t, key, None))
+        ws[f"I{r}"] = t.distance
         ws[f"K{r}"] = t.toll or 0
         ws[f"L{r}"] = t.parking or 0
-        ws[f"Q{r}"] = t.project
-        ws[f"R{r}"] = t.memo
+        # 팀원 DB 필드가 추가되면 자동으로 엑셀에도 반영 (기존 스키마와 호환).
+        for col, key in (("M", "daily_allowance"), ("N", "holiday_pay"), ("O", "other_expense")):
+            ws[f"{col}{r}"] = getattr(t, key, None) or 0
     return _save(wb)
 
 

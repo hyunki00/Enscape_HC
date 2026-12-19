@@ -1,6 +1,8 @@
 """법인 · 개인 차량. [담당: 팀원 — 관리자 차량 관리]"""
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+from typing import Literal
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 
 from ..common import not_found, row
@@ -11,12 +13,22 @@ router = APIRouter()
 
 # ───────────── 차량 ─────────────
 class VehicleIn(BaseModel):
-    plate: str
-    model: str
-    kind: str = "corporate"
+    plate: str = Field(min_length=1, max_length=20)
+    model: str = Field(min_length=1, max_length=40)
+    kind: Literal["corporate", "personal"] = "corporate"
     owner: str | None = None
-    oil_cycle_km: int | None = None
-    tire_cycle_km: int | None = None
+    oil_cycle_km: int | None = Field(None, gt=0)
+    tire_cycle_km: int | None = Field(None, gt=0)
+
+    @field_validator("plate", "model", mode="before")
+    @classmethod
+    def clean_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("owner", mode="before")
+    @classmethod
+    def clean_owner(cls, value):
+        return value.strip() or None if isinstance(value, str) else value
 
 
 @router.get("/api/vehicles")
@@ -35,7 +47,11 @@ def create_vehicle(body: VehicleIn):
             raise HTTPException(409, "이미 등록된 차량 번호예요")
         v = Vehicle(**body.model_dump())
         s.add(v)
-        s.commit()
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            raise HTTPException(409, "이미 등록된 차량 번호예요")
         return row(v)
 
 
@@ -43,9 +59,17 @@ def create_vehicle(body: VehicleIn):
 def update_vehicle(vid: int, body: VehicleIn):
     with Session() as s:
         v = s.get(Vehicle, vid) or not_found()
+        if s.scalar(select(Vehicle).where(Vehicle.plate == body.plate, Vehicle.id != vid)):
+            raise HTTPException(409, "이미 등록된 차량 번호예요")
+        if v.kind != body.kind:
+            raise HTTPException(400, "등록된 차량의 법인/개인 구분은 변경할 수 없어요")
         for k, val in body.model_dump().items():
             setattr(v, k, val)
-        s.commit()
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            raise HTTPException(409, "이미 등록된 차량 번호예요")
         return row(v)
 
 
