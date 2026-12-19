@@ -1,6 +1,7 @@
 import { useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
+import QuickBooking from "../components/QuickBooking.jsx";
 
 /* 법인차량 예약 [담당: A]
    - 차량별 하루 시간표(07–21시). 빈 칸을 누르면 그 시각으로 새 예약, 예약 막대를 누르면 변경.
@@ -65,6 +66,7 @@ export default function Reservations({ admin = false }) {
   const [date, setDate] = useState(() => ymd(new Date()));
   const [form, setForm] = useState(null);
   const [conflict, setConflict] = useState(null);
+  const [quickRefresh, setQuickRefresh] = useState(0);
   const [asking, setAsking] = useState(false);              // 취소 확인
   const load = () => api.reservations({ date_from: `${date}T00:00`, date_to: `${date}T23:59` }).then(setList);
   useEffect(() => {
@@ -109,12 +111,24 @@ export default function Reservations({ admin = false }) {
       start_at: form.start_at, end_at: form.end_at };
     try {
       const r = editing ? await api.updateReservation(form.id, body) : await api.createReservation(body);
-      setConflict(null); await load(); setForm({ ...form, id: r.id });
+      setConflict(null); await load(); setForm({ ...form, id: r.id }); setQuickRefresh(n => n + 1);
     } catch (e) { setConflict(e.detail?.conflict ? e.detail : { message: e.message }); }
   };
-  const cancel = async () => { await api.cancelReservation(form.id); setAsking(false); await load(); setForm(blank(form.vehicle_id, date)); };
+  const cancel = async () => { await api.cancelReservation(form.id); setAsking(false); await load(); setForm(blank(form.vehicle_id, date)); setQuickRefresh(n => n + 1); };
   const pick = (r) => { setConflict(null); setAsking(false); setForm({ ...r, start_at: local(r.start_at), end_at: local(r.end_at), dept: r.dept || "", purpose: r.purpose || "" }); };
   const slot = (vid, h) => { setConflict(null); setAsking(false); setForm({ ...blank(vid, date, h), user_name: form?.user_name || "", dept: form?.dept || "" }); };
+  const quickSlot = (vid, hour, selectedDate) => {
+    setConflict(null);
+    setAsking(false);
+    setDate(selectedDate);
+    setForm(current => ({
+      ...blank(vid, selectedDate, hour),
+      end_at: `${selectedDate}T${pad(hour + 1)}:00`,
+      user_name: current?.user_name || "",
+      dept: current?.dept || "",
+    }));
+    document.getElementById("reservation-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
   const plate = (id) => vehicles.find((v) => v.id === Number(id))?.plate ?? id;
   const mine = list.filter((r) => form?.user_name && r.user_name === form.user_name.trim());
 
@@ -130,7 +144,7 @@ export default function Reservations({ admin = false }) {
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 24, marginTop: 24, alignItems: "flex-start" }}>
-        <section className="glass" style={{ flex: "999 1 640px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+        <section id="reservation-timeline" className="glass" style={{ flex: "999 1 640px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2>차량별 시간표</h2><span style={{ fontSize: 13, color: "var(--text-muted)" }}>빈 칸: 새 예약 · 막대: 변경</span>
           </div>
@@ -151,9 +165,10 @@ export default function Reservations({ admin = false }) {
           </div>
         </section>
 
+        <div style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
         {vehicles.length > 0 && !form && <p className="empty">예약 가능한 차량이 없습니다</p>}
         {form && (
-          <section className="glass" style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+          <section id="reservation-form" className="glass" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="reservation-form-head">
               <h2>{editing ? "예약 변경" : "새 예약"}</h2>
               <div className="reservation-form-actions">
@@ -192,6 +207,8 @@ export default function Reservations({ admin = false }) {
             )}
           </section>
         )}
+        {!admin && <QuickBooking onSelect={quickSlot} refreshKey={quickRefresh} />}
+        </div>
       </div>
     </>
   );

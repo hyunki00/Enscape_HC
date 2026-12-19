@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../api.js";
 
 const midnight = (date) => date.toLocaleDateString("sv-SE") + "T00:00:00";
 
-export default function QuickBooking() {
+export default function QuickBooking({ onSelect, refreshKey = 0 }) {
   const [data, setData] = useState(null);
   const [page, setPage] = useState(0);
   const pageSize = 4;
@@ -28,11 +27,11 @@ export default function QuickBooking() {
     const timer = setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
     return () => { version++; clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, []);
+  }, [refreshKey]);
   const pages = Math.ceil((data?.cars?.length || 0) / pageSize);
   const current = Math.min(page, Math.max(0, pages - 1));
   return (
-    <section className="glass home-panel quick-booking" style={{ width: "100%", marginTop: 24 }}>
+    <section className="glass home-panel quick-booking" style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}>
       <h2>오늘의 법인차량 빠른 예약</h2>
       {!data ? <span className="home-message">{data === null ? "조회 중…" : "차량 현황을 불러오지 못했습니다"}</span> :
         data.cars.slice(current * pageSize, (current + 1) * pageSize).map(car => {
@@ -59,12 +58,12 @@ export default function QuickBooking() {
               </div>
               <div className="booking-times">
                 {slots.slice(0, 3).map(hour => (
-                  <Link key={hour} className="btn btn-s" state={{ vehicle: car.id, hour, date: data.date }} to="/me/reservations">
+                  <button type="button" key={hour} className="btn btn-s" onClick={() => onSelect(car.id, hour, data.date)} style={{ flex: "1 1 112px" }}>
                     {String(hour).padStart(2, "0")}:00–{String(hour + 1).padStart(2, "0")}:00
-                  </Link>
+                  </button>
                 ))}
                 {!slots.length && <span className="home-message">남은 1시간 예약 구간이 없습니다</span>}
-                <Link className="btn btn-s" to="/me/reservations">전체 시간표</Link>
+
               </div>
             </div>
           );
