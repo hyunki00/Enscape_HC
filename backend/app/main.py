@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import ai, config
 from .db import create_tables
-from .routers import demo, exports, org, reservations, trips, vehicles
+from .routers import demo, exports, notices, org, reservations, trips, vehicles
 from .seed import seed
 
 app = FastAPI(title="차량 운행일지 API")
@@ -22,7 +22,7 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_meth
 create_tables()
 seed()
 
-for r in (trips, reservations, org, vehicles, exports, demo):
+for r in (trips, reservations, org, vehicles, exports, demo, notices):
     app.include_router(r.router)
 
 

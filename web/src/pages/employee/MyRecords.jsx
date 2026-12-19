@@ -51,7 +51,7 @@ export default function MyRecords() {
     <>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginTop: 16 }}>
         <h1>내 개인차량 기록</h1>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="record-actions">
           <Link className="btn btn-s" to="/m">휴대폰 화면으로 기록</Link>
           <button className="btn btn-p" disabled={busy || !done.length} onClick={download}>{busy ? "만드는 중…" : `${month.slice(5)}월 경비 정산서 엑셀`}</button>
         </div>

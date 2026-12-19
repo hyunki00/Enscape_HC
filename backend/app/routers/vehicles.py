@@ -5,6 +5,7 @@ from typing import Literal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 
+from .. import erp
 from ..common import not_found, row
 from ..db import Session, Vehicle
 
@@ -82,3 +83,18 @@ def delete_vehicle(vid: int):
         v.active = False
         s.commit()
         return {"ok": True}
+
+
+@router.get("/api/vehicles/models")
+def corporate_models():
+    return [v for v in erp.vehicles() or [] if v["model"] != "법인차량"]
+
+
+@router.put("/api/vehicles/{vid}/repair")
+def set_repair(vid: int, repairing: bool):
+    with Session.begin() as s:
+        vehicle = s.get(Vehicle, vid) or not_found()
+        if not vehicle.active or vehicle.kind != "corporate":
+            raise HTTPException(400, "등록된 법인차량만 변경할 수 있어요")
+        vehicle.repairing = repairing
+        return row(vehicle)

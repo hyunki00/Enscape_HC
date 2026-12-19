@@ -14,6 +14,15 @@ class Base(DeclarativeBase):
     pass
 
 
+class Notice(Base):
+    __tablename__ = "notices"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(100))
+    content: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class Vehicle(Base):
     """차량. 법인차량은 관리자가 등록, 개인차량은 사원이 직접 등록."""
     __tablename__ = "vehicles"
@@ -25,6 +34,7 @@ class Vehicle(Base):
     capacity: Mapped[int | None] = mapped_column(Integer)              # 차량 탑승 정원
     oil_cycle_km: Mapped[int | None] = mapped_column(Integer)          # 선택: 엔진오일 교환 주기
     tire_cycle_km: Mapped[int | None] = mapped_column(Integer)         # 선택: 타이어 교환 주기
+    repairing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -113,4 +123,5 @@ def create_tables():
             existing = {c["name"] for c in insp.get_columns(table.name)}
             for col in table.columns:
                 if col.name not in existing:
-                    conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}")
+                    default = " DEFAULT 0 NOT NULL" if col is Vehicle.__table__.c.repairing else ""
+                    conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}{default}")

@@ -95,20 +95,16 @@ export default function Records() {
       <section className="glass" style={{ marginTop: 24 }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 16 }}>
           <div className="field"><span>구분</span>
-            <div role="tablist" style={{ display: "inline-flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--blue-100)" }}>
+            <div role="tablist" aria-label="차량 구분" className="segmented-tabs">
               {KINDS.map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={f.kind === k} onClick={() => setF({ ...f, kind: k, vehicle_id: "" })}
-                  style={{ height: 32, padding: "0 14px", border: 0, borderRadius: 9, font: "inherit", fontSize: 13, fontWeight: 650, cursor: "pointer",
-                    background: f.kind === k ? "var(--brand)" : "transparent", color: f.kind === k ? "#fff" : "var(--text-title)" }}>{label}</button>
+                <button key={k} role="tab" aria-selected={f.kind === k} onClick={() => setF({ ...f, kind: k, vehicle_id: "" })}>{label}</button>
               ))}
             </div>
           </div>
           <div className="field"><span>정렬</span>
-            <div role="tablist" style={{ display: "inline-flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--blue-100)" }}>
+            <div role="tablist" aria-label="정렬" className="segmented-tabs">
               {SORTS.map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={sort === k} onClick={() => setSort(k)}
-                  style={{ height: 32, padding: "0 14px", border: 0, borderRadius: 9, font: "inherit", fontSize: 13, fontWeight: 650, cursor: "pointer",
-                    background: sort === k ? "var(--brand)" : "transparent", color: sort === k ? "#fff" : "var(--text-title)" }}>{label}</button>
+                <button key={k} role="tab" aria-selected={sort === k} onClick={() => setSort(k)}>{label}</button>
               ))}
             </div>
           </div>
@@ -120,7 +116,7 @@ export default function Records() {
           </label>
           <label className="field">사용자<input className="inp" value={f.user} onChange={set("user")} placeholder="이름 또는 부서" /></label>
           <label className="field">기간
-            <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <span className="filter-dates">
               <input className="inp" type="date" value={f.date_from} onChange={set("date_from")} />~
               <input className="inp" type="date" value={f.date_to} onChange={set("date_to")} />
             </span>

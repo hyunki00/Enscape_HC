@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { PhotoModal } from "../../components/Modal.jsx";
+import { CompanyLogo } from "../../components/Layout.jsx";
 import { api, fmt } from "../../api.js";
 
 /* 휴대폰 화면 [담당: A]
@@ -16,11 +18,9 @@ const label = (v) => String(v).replace(/\s+/g, "");                   // "외   
 
 function Tabs({ value, onChange, items }) {
   return (
-    <div role="tablist" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--blue-100)" }}>
+    <div role="tablist" aria-label="차량 구분" className="segmented-tabs mobile-tabs">
       {items.map(([k, text]) => (
-        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)}
-          style={{ flex: 1, height: 44, border: 0, borderRadius: 9, font: "inherit", fontSize: 15, fontWeight: 650, cursor: "pointer",
-            background: value === k ? "var(--brand)" : "transparent", color: value === k ? "#fff" : "var(--text-title)" }}>{text}</button>
+        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)}>{text}</button>
       ))}
     </div>
   );
@@ -30,12 +30,96 @@ function Field({ label: text, children, hint }) {
   return <label className="field">{text}{children}{hint && <span style={{ fontSize: 13, fontWeight: 400 }}>{hint}</span>}</label>;
 }
 
+function NameField({ people, user, setUser }) {
+  const [open, setOpen] = useState(false);
+  const input = useRef(null);
+  const matches = people.users.filter(person => person.name.includes(user.user_name.trim()));
+
+  useEffect(() => {
+    if (!open) return;
+    const viewport = window.visualViewport;
+    function fitList() {
+      const field = input.current;
+      const height = viewport?.height ?? window.innerHeight;
+      const limit = Math.min(208, Math.max(52, height - field.offsetHeight - 64));
+      field.parentElement.style.setProperty("--list-height", limit + "px");
+      const top = field.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
+      if (top < 0 || top + field.offsetHeight + limit + 12 > height) {
+        field.scrollIntoView({ block: "start" });
+      }
+    }
+    fitList();
+    viewport?.addEventListener("resize", fitList);
+    return () => viewport?.removeEventListener("resize", fitList);
+  }, [open]);
+
+  return (
+    <div className="field" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+      <label htmlFor="driver-name">이름</label>
+      <input id="driver-name" ref={input} className="inp" value={user.user_name}
+        autoComplete="off" onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+        onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}
+        onChange={event => {
+          const name = event.target.value;
+          const person = people.users.find(row => row.name === name);
+          setUser({ user_name: name, dept: person ? person.dept : user.dept });
+          setOpen(true);
+        }} />
+      {open && matches.length > 0 && (
+        <div className="driver-options" role="group" aria-label="이름 검색 결과">
+          {matches.map((person, index) => (
+            <button type="button" key={index} onMouseDown={event => event.preventDefault()}
+              onClick={() => {
+                setUser({ user_name: person.name, dept: person.dept });
+                setOpen(false);
+                input.current.blur();
+              }}>
+              <span>{person.name}</span><span>{person.dept}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <span style={{ fontSize: 13, fontWeight: 400 }}>
+        {people.source === "erp" ? "ERP 조직도에서 고르면 부서가 채워져요" : "조직도 연결 전 · 임시 데이터 · 직접 입력"}
+      </span>
+    </div>
+  );
+}
+
 function Money({ label: text, value, onChange, unit = "원" }) {
   return (
     <Field label={`${text} (${unit})`}>
       <input className="inp num" inputMode="numeric" value={value ?? ""} placeholder="0"
         onChange={(e) => onChange(toInt(e.target.value))} />
     </Field>
+  );
+}
+
+function PhotoPreview({ file }) {
+  const [src, setSrc] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setFailed(false);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (!src || failed) {
+    return <div className="trip-preview">{failed ? "미리보기 불가" : "사진 미리보기"}</div>;
+  }
+  return (
+    <>
+      <button className="trip-preview" aria-label="계기판 사진 확대" onClick={() => setExpanded(true)}>
+        <img src={src} alt="계기판 미리보기" onError={() => setFailed(true)} />
+      </button>
+      {expanded && <PhotoModal title="계기판 사진" src={src} onClose={() => setExpanded(false)} />}
+    </>
   );
 }
 
@@ -91,6 +175,7 @@ export default function MobileTrip() {
   const [odo, setOdo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [saved, setSaved] = useState(false);
 
   const loadVehicles = () => api.vehicles().then(setVehicles);
@@ -119,6 +204,7 @@ export default function MobileTrip() {
   });
 
   const start = (photo) => run(async () => {
+    setPreview(photo);
     const r = await api.startTrip({ vehicle_id: vid, ...user, origin: info.origin, project: info.project }, photo);
     setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km);
     setForm({ start_at: local(r.trip.start_at), destination: "", via: "", company: "", trip_type: lists.trip_types[0] || "", account: lists.accounts.find((a) => a.includes("여비교통")) || lists.accounts[0] || "", doc_no: "" });
@@ -127,9 +213,10 @@ export default function MobileTrip() {
     const p = { start_odo: odo, start_at: form.start_at || null, destination: form.destination, origin: info.origin, project: info.project };
     if (personal) Object.assign(p, { via: form.via, company: form.company, trip_type: form.trip_type, account: form.account, doc_no: form.doc_no,
       ...(form.sub_account ? { memo: `세부계정: ${form.sub_account}` } : {}) });
-    setTrip(await api.patchTrip(trip.id, p)); setAi(null);
+    setTrip(await api.patchTrip(trip.id, p)); setAi(null); setPreview(null);
   });
   const end = (photo) => run(async () => {
+    setPreview(photo);
     const r = await api.endTrip(trip.id, photo);
     setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km);
     setForm((f) => ({ ...f, end_at: local(r.trip.end_at) }));
@@ -143,33 +230,28 @@ export default function MobileTrip() {
     if (personal) Object.assign(p, { toll: form.toll, parking: form.parking, daily_allowance: form.daily_allowance,
       holiday_pay: form.holiday_pay, other_cost: form.other_cost, fuel_manual: manualFuel ? form.fuel_manual ?? 0 : null });
     else Object.assign(p, { fuel_liter: form.fuel_liter, fuel_amount: form.fuel_amount, card_type: form.fuel_amount ? form.card_type || "법인" : null });
-    setTrip(await api.patchTrip(trip.id, p)); setSaved(true);
+    setTrip(await api.patchTrip(trip.id, p)); setSaved(true); setPreview(null);
   });
   const reset = () => { setTrip(null); setAi(null); setOdo(null); setForm({}); setSaved(false); setManualFuel(false); setError(null); };
 
   return (
     <div className="m-page">
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1 style={{ fontSize: 24, lineHeight: "32px" }}>운행 기록</h1>
-        <div style={{ display: "flex", gap: 16, fontSize: 14 }}><Link to="/me/reservations">예약</Link><Link to="/">처음으로</Link></div>
+      <CompanyLogo />
+      <header className="mobile-header">
+        <h1>운행 기록</h1>
+        <div><Link to="/me/reservations">예약</Link><Link to="/">처음으로</Link></div>
       </header>
 
       {step === "start" && (
         <>
           <Tabs value={kind} onChange={(k) => { setKind(k); setVid(""); }} items={[["corporate", "법인차량"], ["personal", "개인차량"]]} />
           <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <Field label="이름" hint={people.source === "erp" ? "ERP 조직도에서 고르면 부서가 채워져요" : "조직도 연결 전 · 임시 데이터 · 직접 입력"}>
-              <input className="inp" list="people" value={user.user_name} autoComplete="off" onChange={(e) => {
-                const p = people.users.find((x) => x.name === e.target.value);
-                setUser({ user_name: e.target.value, dept: p ? p.dept : user.dept });
-              }} />
-              <datalist id="people">{people.users.map((p) => <option key={p.name + p.dept} value={p.name}>{p.dept}</option>)}</datalist>
-            </Field>
+            <NameField people={people} user={user} setUser={setUser} />
             <Field label="부서"><input className="inp" value={user.dept} onChange={(e) => setUser({ ...user, dept: e.target.value })} /></Field>
             <Field label="차량">
               <select className="inp" value={vid} onChange={(e) => setVid(e.target.value)}>
                 <option value="">{myCars.length ? "차량 선택" : personal ? "등록된 개인차량 없음" : "차량 없음"}</option>
-                {myCars.map((v) => <option key={v.id} value={v.id}>{v.plate} {v.model}</option>)}
+                {myCars.map((v) => <option key={v.id} value={v.id} disabled={v.repairing}>{v.plate} {v.model}{v.repairing && " · 수리중"}</option>)}
               </select>
             </Field>
             {personal && !newCar && <button className="btn btn-s m-btn" onClick={() => setNewCar({ plate: "", model: "" })}>개인차량 등록</button>}
@@ -284,7 +366,8 @@ export default function MobileTrip() {
       {error && <p role="alert" className="bad" style={{ padding: 12, borderRadius: 12, margin: 0 }}>{error}</p>}
 
       <div className="m-bottom"><div>
-        {step === "start" && <PhotoButton label="출발 계기판 촬영 · 업로드" onPick={start} busy={busy} disabled={!vid || !user.user_name} />}
+        {step !== "saved" && <PhotoPreview key={preview ? preview.name + preview.lastModified : "empty"} file={preview} />}
+        {step === "start" && <PhotoButton label="출발 계기판 촬영 · 업로드" onPick={start} busy={busy} disabled={!vid || !user.user_name || myCars.some(v => String(v.id) === vid && v.repairing)} />}
         {step === "confirmStart" && <>
           <PhotoButton secondary label="다시 찍기" onPick={(f) => { reset(); start(f); }} busy={busy} />
           <button className="btn btn-p m-btn" disabled={busy || !odo} onClick={saveStart}>확인하고 운행 시작</button>

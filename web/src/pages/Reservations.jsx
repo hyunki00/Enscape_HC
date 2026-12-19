@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 
@@ -28,19 +29,19 @@ function Timeline({ vehicles, list, date, selected, onSlot, onPick }) {
           </div>
         </div>
         {vehicles.map((v) => (
-          <div key={v.id} style={{ display: "grid", gridTemplateColumns: "120px 1fr", alignItems: "center", marginTop: 8 }}>
-            <div style={{ lineHeight: 1.3, position: "sticky", left: 0, zIndex: 2, alignSelf: "stretch", display: "flex", flexDirection: "column", justifyContent: "center", background: "var(--surface-soft)", borderRadius: 10, paddingLeft: 4 }}><b>{v.plate}</b><span style={{ fontSize: 13, color: "var(--text-muted)" }}>{v.model}</span></div>
+          <div key={v.id} className={v.repairing ? "repair-muted" : ""} style={{ display: "grid", gridTemplateColumns: "120px 1fr", alignItems: "center", marginTop: 8 }}>
+            <div style={{ lineHeight: 1.3, position: "sticky", left: 0, zIndex: 2, alignSelf: "stretch", display: "flex", flexDirection: "column", justifyContent: "center", background: "var(--surface-soft)", borderRadius: 10, paddingLeft: 4 }}><b>{v.plate}</b><span style={{ fontSize: 13, color: "var(--text-muted)" }}>{v.repairing ? "수리중" : v.model}</span></div>
             <div style={{ position: "relative", height: 48, borderRadius: 10, background: "var(--blue-100)", overflow: "hidden" }}>
               <div style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: `repeat(${hours.length}, 1fr)` }}>
                 {hours.map((h) => (
-                  <button key={h} aria-label={`${v.plate} ${h}시 예약`} onClick={() => onSlot(v.id, h)}
+                  <button disabled={v.repairing} key={h} aria-label={`${v.plate} ${h}시 예약`} onClick={() => onSlot(v.id, h)}
                     style={{ border: 0, borderLeft: h === H0 ? 0 : "1px solid var(--blue-200)", background: "transparent", cursor: "pointer" }} />
                 ))}
               </div>
               {list.filter((r) => r.vehicle_id === v.id).map((r) => {
                 const l = pos(r.start_at), w = Math.max(pos(r.end_at) - l, 2), on = selected === r.id;
                 return (
-                  <button key={r.id} onClick={() => onPick(r)} title={`${hm(r.start_at)}–${hm(r.end_at)} ${r.user_name}`}
+                  <button disabled={v.repairing} key={r.id} onClick={() => onPick(r)} title={`${hm(r.start_at)}–${hm(r.end_at)} ${r.user_name}`}
                     style={{ position: "absolute", top: 6, bottom: 6, left: `${l}%`, width: `${w}%`, border: 0, borderRadius: 8, padding: "0 8px",
                       background: on ? "var(--brand)" : "var(--accent)", color: "#fff", font: "inherit", fontSize: 13, fontWeight: 600,
                       textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer",
@@ -58,14 +59,45 @@ function Timeline({ vehicles, list, date, selected, onSlot, onPick }) {
 }
 
 export default function Reservations({ admin = false }) {
+  const { state } = useLocation();
   const [vehicles, setVehicles] = useState([]);
   const [list, setList] = useState([]);
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(() => ymd(new Date()));
   const [form, setForm] = useState(null);
   const [conflict, setConflict] = useState(null);
   const [asking, setAsking] = useState(false);              // 취소 확인
   const load = () => api.reservations({ date_from: `${date}T00:00`, date_to: `${date}T23:59` }).then(setList);
-  useEffect(() => { api.vehicles("corporate").then((v) => { setVehicles(v); v[0] && setForm(blank(v[0].id, date)); }); }, []);
+  useEffect(() => {
+    let version = 0;
+    function refreshVehicles() {
+      const request = ++version;
+      api.vehicles("corporate").then(cars => {
+        if (request !== version) return;
+        setVehicles(cars);
+        const available = cars.filter(car => !car.repairing);
+        setForm(current => {
+          if (current && available.some(car => car.id === Number(current.vehicle_id))) return current;
+          if (!available.length) return null;
+          const chosen = available.find(car => car.id === state?.vehicle);
+          if (chosen && state.date === date) {
+            const draft = blank(chosen.id, date, state.hour);
+            draft.end_at = `${date}T${pad(state.hour + 1)}:00`;
+            return draft;
+          }
+          return blank(available[0].id, date);
+        });
+      }).catch(() => {});
+    }
+    refreshVehicles();
+    window.addEventListener("focus", refreshVehicles);
+    const timer = setInterval(refreshVehicles, 30000);
+    return () => {
+      version++;
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshVehicles);
+    };
+  }, [date]);
+  const repairing = id => vehicles.some(v => v.id === id && v.repairing);
   useEffect(() => { load(); }, [date]);
 
   const set = (k) => (e) => { setConflict(null); setForm({ ...form, [k]: e.target.value }); };
@@ -90,7 +122,7 @@ export default function Reservations({ admin = false }) {
     <>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginTop: 16 }}>
         <h1>{admin ? "예약 관리" : "법인차량 예약"}</h1>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="reservation-date-actions">
           <button className="btn btn-s" onClick={() => { const d = new Date(`${date}T12:00`); d.setDate(d.getDate() - 1); setDate(ymd(d)); }}>이전 날</button>
           <input className="inp" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="날짜" />
           <button className="btn btn-s" onClick={() => { const d = new Date(`${date}T12:00`); d.setDate(d.getDate() + 1); setDate(ymd(d)); }}>다음 날</button>
@@ -108,8 +140,8 @@ export default function Reservations({ admin = false }) {
             <table className="t">
               <thead><tr><th>차량</th><th>시간</th><th>예약자</th><th>목적지</th></tr></thead>
               <tbody>{list.map((r) => (
-                <tr key={r.id} onClick={() => pick(r)} style={{ cursor: "pointer", background: form?.id === r.id ? "var(--blue-100)" : undefined }}>
-                  <td style={{ fontWeight: 600 }}>{plate(r.vehicle_id)}</td>
+                <tr key={r.id} aria-disabled={repairing(r.vehicle_id)} onClick={repairing(r.vehicle_id) ? undefined : () => pick(r)} className={repairing(r.vehicle_id) ? "repair-muted" : form?.id === r.id ? "reservation-row selected" : "reservation-row"}>
+                  <td style={{ fontWeight: 600 }}>{plate(r.vehicle_id)} {repairing(r.vehicle_id) && "· 수리중"}</td>
                   <td style={{ fontVariantNumeric: "tabular-nums" }}>{hm(r.start_at)}–{hm(r.end_at)}</td>
                   <td>{r.user_name}{r.dept ? ` · ${r.dept}` : ""}</td><td>{r.purpose || "–"}</td>
                 </tr>
@@ -119,11 +151,12 @@ export default function Reservations({ admin = false }) {
           </div>
         </section>
 
+        {vehicles.length > 0 && !form && <p className="empty">예약 가능한 차량이 없습니다</p>}
         {form && (
           <section className="glass" style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div className="reservation-form-head">
               <h2>{editing ? "예약 변경" : "새 예약"}</h2>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="reservation-form-actions">
                 {editing && <button className="btn btn-s" onClick={() => slot(form.vehicle_id, 9)}>새 예약</button>}
                 <button className="btn btn-p" onClick={submit} disabled={!ok || !!conflict}>{editing ? "변경 저장" : "예약하기"}</button>
                   </div>
@@ -133,7 +166,7 @@ export default function Reservations({ admin = false }) {
               <label className="field">부서<input className="inp" value={form.dept} onChange={set("dept")} placeholder="부서" /></label>
             </div>
             <label className="field">차량<select className="inp" value={form.vehicle_id} onChange={set("vehicle_id")}>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} {v.model}</option>)}</select></label>
+              {vehicles.map((v) => <option disabled={v.repairing} key={v.id} value={v.id}>{v.plate} {v.model}{v.repairing && " · 수리중"}</option>)}</select></label>
             <label className="field">시작<input className={`inp ${conflict ? "error" : ""}`} type="datetime-local" value={form.start_at} onChange={set("start_at")} /></label>
             <label className="field">종료<input className={`inp ${conflict || (form.end_at && form.end_at <= form.start_at) ? "error" : ""}`} type="datetime-local" value={form.end_at} onChange={set("end_at")} /></label>
             {form.end_at && form.end_at <= form.start_at && <span className="badge bad">종료가 시작보다 늦어야 해요</span>}

@@ -16,10 +16,17 @@ const json = (method, data) => ({ method, headers: { "Content-Type": "applicatio
 const qs = (p = {}) => { const s = new URLSearchParams(Object.entries(p).filter(([, v]) => v != null && v !== "")).toString(); return s ? `?${s}` : ""; };
 
 export const api = {
+  notices: () => req("/api/notices"),
+  saveNotice: (id, body) => id
+    ? req(`/api/notices/${id}`, json("PUT", body))
+    : req("/api/notices", json("POST", body)),
+  deleteNotice: (id) => req(`/api/notices/${id}`, { method: "DELETE" }),
   health: () => req("/api/health"),
 
   // ── 차량 [우정] ──
   vehicles: (kind) => req(`/api/vehicles${qs({ kind })}`),
+  vehicleModels: () => req("/api/vehicles/models"),
+  setRepair: (id, repairing) => req(`/api/vehicles/${id}/repair?repairing=${repairing}`, { method: "PUT" }),
   createVehicle: (v) => req("/api/vehicles", json("POST", v)),
   updateVehicle: (id, v) => req(`/api/vehicles/${id}`, json("PUT", v)),
   deleteVehicle: (id) => req(`/api/vehicles/${id}`, { method: "DELETE" }),

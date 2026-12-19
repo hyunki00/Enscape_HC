@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from .. import ai, config, rules
-from ..common import not_found, row
+from ..common import available_vehicle, not_found, row
 from ..db import Session, Trip, Vehicle
 
 router = APIRouter()
@@ -68,10 +68,12 @@ def read_odometer(photo: UploadFile = File(...)):
 def start_trip(vehicle_id: int = Form(...), user_name: str = Form(...), dept: str = Form(None),
                origin: str = Form(None), project: str = Form(None), photo: UploadFile = File(...)):
     """운행 시작: 출발 계기판 사진 저장 → AI가 ODO 읽기. 최종값은 사용자가 확인 후 PATCH로 정한다."""
+    with Session() as s:
+        available_vehicle(s, vehicle_id)
     name, h, data = _save_photo(photo)
     res = ai.read_odometer(data)
     with Session() as s:
-        v = s.get(Vehicle, vehicle_id) or not_found()
+        v = available_vehicle(s, vehicle_id)
         t = Trip(vehicle_id=v.id, kind=v.kind, user_name=user_name, dept=dept, origin=origin, project=project,
                  start_at=datetime.now().replace(second=0, microsecond=0),
                  start_photo=name, start_photo_hash=h, start_odo_ai=res["odo_km"], start_odo=res["odo_km"],

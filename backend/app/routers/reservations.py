@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from .. import rules
-from ..common import not_found, row
+from ..common import available_vehicle, not_found, row
 from ..db import Reservation, Session
 
 router = APIRouter()
@@ -24,6 +24,7 @@ class ReservationIn(BaseModel):
 
 
 def _check_reservation(s, body: ReservationIn, exclude_id: int | None = None):
+    available_vehicle(s, body.vehicle_id)
     if body.end_at <= body.start_at:
         raise HTTPException(400, "종료 시각이 시작 시각보다 늦어야 해요")
     others = s.scalars(select(Reservation).where(Reservation.vehicle_id == body.vehicle_id, ~Reservation.canceled))
