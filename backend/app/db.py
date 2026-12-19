@@ -22,6 +22,7 @@ class Vehicle(Base):
     model: Mapped[str] = mapped_column(String(40))                     # 차종
     kind: Mapped[str] = mapped_column(String(10), default="corporate") # corporate | personal
     owner: Mapped[str | None] = mapped_column(String(40))              # 개인차량 주인
+    capacity: Mapped[int | None] = mapped_column(Integer)              # 차량 탑승 정원
     oil_cycle_km: Mapped[int | None] = mapped_column(Integer)          # 선택: 엔진오일 교환 주기
     tire_cycle_km: Mapped[int | None] = mapped_column(Integer)         # 선택: 타이어 교환 주기
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -65,6 +66,9 @@ class Trip(Base):
     company: Mapped[str | None] = mapped_column(String(80))            # 업체명
     toll: Mapped[int | None] = mapped_column(Integer)
     parking: Mapped[int | None] = mapped_column(Integer)
+    daily_allowance: Mapped[int | None] = mapped_column(Integer)       # 일비
+    holiday_pay: Mapped[int | None] = mapped_column(Integer)           # 휴일 근무비
+    other_expense: Mapped[int | None] = mapped_column(Integer)         # 기타 경비
     doc_no: Mapped[str | None] = mapped_column(String(40))             # 업무 문서번호 (엑셀 열 없음, 상세 화면에서)
     photo_taken_at: Mapped[datetime | None] = mapped_column(DateTime)  # 사진 촬영 시각 (EXIF). 없으면 None = 미확인
     memo: Mapped[str | None] = mapped_column(Text)
@@ -94,4 +98,28 @@ class Reservation(Base):
 
 
 def create_tables():
+    from sqlalchemy import inspect
+
     Base.metadata.create_all(engine)
+
+    columns_to_add = {
+        "vehicles": ["capacity"],
+        "trips": [
+            "daily_allowance",
+            "holiday_pay",
+            "other_expense",
+        ],
+    }
+
+    with engine.begin() as conn:
+        for table, columns in columns_to_add.items():
+            existing = {
+                col["name"]
+                for col in inspect(conn).get_columns(table)
+            }
+
+            for column in columns:
+                if column not in existing:
+                    conn.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {column} INTEGER"
+                    )

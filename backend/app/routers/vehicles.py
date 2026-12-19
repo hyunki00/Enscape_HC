@@ -19,6 +19,7 @@ class VehicleIn(BaseModel):
     owner: str | None = None
     oil_cycle_km: int | None = Field(None, gt=0)
     tire_cycle_km: int | None = Field(None, gt=0)
+    capacity: int | None = Field(None, gt=0)
 
     @field_validator("plate", "model", mode="before")
     @classmethod
