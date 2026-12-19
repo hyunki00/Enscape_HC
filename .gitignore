@@ -1,0 +1,29 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# 실행 중 생기는 파일
+backend/data/*
+!backend/data/.gitkeep
+
+# 제공 자료 (사진 · 직원 정보는 공개 저장소에 올리지 않음)
+samples/
+
+# 웹
+web/node_modules/
+web/dist/
+
+# 회사 엑셀 양식(업체 목록 포함)은 공개 저장소에 올리지 않음.
+# 저장소가 비공개(private)면 이 줄을 지워서 팀원과 같이 써도 됨.
+backend/templates/*.xlsx
+
+# 주최 측 제공 문서 원본 (내부 참고용, 공개 저장소에 올리지 않음)
+docs/reference/

@@ -1,0 +1,50 @@
+// 서버 호출은 전부 여기. 개발 중엔 vite가 /api를 localhost:8000으로 넘겨 준다.
+const BASE = import.meta.env.VITE_API_URL || "";
+
+async function req(path, opts = {}) {
+  const res = await fetch(BASE + path, opts);
+  const body = res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text();
+  if (!res.ok) {
+    const d = body?.detail;
+    const err = new Error(typeof d === "string" ? d : d?.message || `요청 실패 (${res.status})`);
+    err.status = res.status; err.detail = d;
+    throw err;
+  }
+  return body;
+}
+const json = (method, data) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+const qs = (p = {}) => { const s = new URLSearchParams(Object.entries(p).filter(([, v]) => v != null && v !== "")).toString(); return s ? `?${s}` : ""; };
+
+export const api = {
+  health: () => req("/api/health"),
+  vehicles: (kind) => req(`/api/vehicles${qs({ kind })}`),
+  createVehicle: (v) => req("/api/vehicles", json("POST", v)),
+  updateVehicle: (id, v) => req(`/api/vehicles/${id}`, json("PUT", v)),
+  deleteVehicle: (id) => req(`/api/vehicles/${id}`, { method: "DELETE" }),
+
+  reservations: (p) => req(`/api/reservations${qs(p)}`),
+  createReservation: (r) => req("/api/reservations", json("POST", r)),
+  updateReservation: (id, r) => req(`/api/reservations/${id}`, json("PUT", r)),
+  cancelReservation: (id) => req(`/api/reservations/${id}`, { method: "DELETE" }),
+
+  trips: (p) => req(`/api/trips${qs(p)}`),
+  trip: (id) => req(`/api/trips/${id}`),
+  startTrip: (fields, photo) => {
+    const f = new FormData();
+    Object.entries(fields).forEach(([k, v]) => v != null && f.append(k, v));
+    f.append("photo", photo);
+    return req("/api/trips/start", { method: "POST", body: f });
+  },
+  endTrip: (id, photo) => { const f = new FormData(); f.append("photo", photo); return req(`/api/trips/${id}/end`, { method: "POST", body: f }); },
+  patchTrip: (id, p) => req(`/api/trips/${id}`, json("PATCH", p)),
+  confirmTrip: (id, ok = true) => req(`/api/trips/${id}/confirm${qs({ confirmed: ok })}`, { method: "POST" }),
+
+  photoUrl: (name) => (name ? `${BASE}/api/photos/${name}` : null),
+  exportCorporate: (p) => `${BASE}/api/export/corporate${qs(p)}`,
+  exportPersonal: (p) => `${BASE}/api/export/personal${qs(p)}`,
+};
+
+// 경고 등급 → 배지 클래스 (서버 rules.py의 level과 같음)
+export const levelClass = { bad: "bad", warn: "warn", info: "info" };
+export const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("ko-KR"));
+export const dt = (s) => (s ? new Date(s).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : "–");
