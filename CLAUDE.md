@@ -245,12 +245,19 @@ DB에 `oil_cycle_km`, `tire_cycle_km`만 있다. 발표에서 "구현 상태"를
 | `agent` | **AI 팀원 에이전트** 호출 (`AI_AGENT_URL`) |
 | `mock` | AI 없이 항상 '확인 필요' (화면 · DB · 엑셀 흐름 테스트용. 시연에서 실제 인식처럼 보이게 쓰지 말 것) |
 
-**AI 팀원 에이전트 연동 규격** (합의안 — 바뀌면 `_ask_agent()`와 이 절을 같이 고친다)
+**AI 팀원 에이전트 연동 규격** (팀원 저장소 `Inscape_Car_Distance`의 `agent/odometer_api.py` 기준 — 바뀌면 `_ask_agent()`와 이 절을 같이 고친다)
 ```
-POST {AI_AGENT_URL}   multipart/form-data, 필드 이름 image (JPEG, 긴 변 1,600px로 줄여서 보냄)
-성공: {"success": true,  "odometer_km": 25086, "message": null}
-실패: {"success": false, "odometer_km": null,  "message": "누적 주행거리 확인 필요"}
+POST {AI_AGENT_URL}   multipart/form-data, 필드 이름 photo (JPEG, 긴 변 1,600px로 줄여서 보냄)
+판독 성공:  200 {"success": true,  "odometer_km": 25086, "message": null}
+판독 보류:  200 {"success": false, "odometer_km": null,  "message": "누적 주행거리(ODO)를 확인하기 어렵습니다 … 다시 촬영해 주세요."}
+판독기 장애: 503 {"message": "ocr_unavailable"}  /  모델 출력 오류: 502  /  잘못된 업로드: 4xx
 ```
+- 에이전트는 **macOS 전용**(Apple Vision + OpenCV PP-OCRv3 + 거리 후보 분류기). 팀원 Mac에서 실행하고 같은 Wi-Fi에서 접속:
+  `.venv-cnn/bin/python -m agent.odometer_api --host 0.0.0.0 --port 9000` → 노트북 `.env`: `LLM_PROVIDER=agent`, `AI_AGENT_URL=http://<팀원 Mac IP>:9000/ai/odometer`
+  (기본 포트 8000은 우리 백엔드와 겹친다 → **9000**)
+- 배포 서버(Linux)에서는 돌 수 없다 → **배포 버전은 `openai`**, 에이전트는 노트북 시연용.
+- 에이전트는 사내 LLM을 쓰지 않는다 → **가산점 시연은 `openai` + 사내 LLM 주소**로 따로 보여 준다.
+- 팀원 측 개발용 사진 결과(교차검증): 정답 있는 10장 중 9장 일치, 흐린 5 · 11번은 판독 보류, 3번(51,728)은 보류.
 
 **15:00 사내 로컬 LLM으로 바꾸기** (코드 수정 없이 `.env`만)
 ```

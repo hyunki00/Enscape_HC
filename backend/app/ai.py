@@ -35,9 +35,16 @@ ODO_SCHEMA = {
 
 ODO_PROMPT = """이 사진은 자동차 계기판입니다. 누적 주행거리(ODO, 총 주행거리, km)만 읽어 주세요.
 
-반드시 구분할 것:
-- ODO(누적 주행거리)는 보통 5~6자리이며 'ODO' 표시 근처에 있습니다.
-- 다음 값은 ODO가 아닙니다: 현재 속도(km/h), 주행 가능 거리(남은 거리, 연료 아이콘 옆), TRIP A/B(구간 거리, 소수점 있음), 평균 연비(km/L), 시계, 외부 온도.
+ODO 찾는 법:
+- 'ODO', 'Total', 'TOTAL', '누적' 표시 옆의 km 값. 표시가 없으면 보통 화면 아래쪽 구석(온도 · 기어 표시 근처)에 단위 km와 함께 있는 정수입니다.
+- 자릿수는 1~6자리로 다양합니다(새 차는 4자리도 흔함). 앞의 0은 빼고 정수로 답하세요 (예: 04461 → 4461). 쉼표 · 공백도 뺍니다.
+- ODO는 소수점이 없는 정수입니다.
+
+ODO가 아닌 값 (헷갈리기 쉬움):
+- 현재 속도(km/h), 주행 가능 거리 · 남은 거리(연료 · 배터리 · 주유기 아이콘 옆, 화살표 옆), TRIP A/B · 현 주행 정보 · 구간 거리(보통 소수점 있음),
+  평균 연비(km/L, km/kWh), 주행 시간, rpm, 타이어 공기압(psi), 제한 속도 표지, 시계, 외부 온도, 배터리 %.
+- km 값이 여러 개면, 위 항목에 해당하지 않는 '가장 큰 정수 km'가 대개 ODO입니다.
+- 숫자가 흐리거나 일부가 가려져 자릿수 하나라도 확실하지 않으면 readable=false, odo_km=null.
 - 확실하지 않으면 추측하지 말고 readable=false, odo_km=null로 답하세요. 0으로 채우지 마세요.
 
 JSON으로만 답하세요: {"odo_km": 정수 또는 null, "readable": true/false, "confidence": 0~1, "note": "근거 한 줄"}"""
@@ -113,21 +120,29 @@ def read_odometer(image: bytes) -> dict:
 
 
 def _ask_agent(image: bytes) -> dict:
-    """팀원 AI 에이전트 호출. 합의 규격 (CLAUDE.md 'AI 연동 규격'):
-    POST AI_AGENT_URL, multipart 'image' → {"success": bool, "odometer_km": int|null, "message": str|null}"""
+    """팀원 AI 에이전트(Inscape_Car_Distance, agent/odometer_api.py) 호출. 규격 (CLAUDE.md 'AI 연동 규격'):
+    POST AI_AGENT_URL, multipart 'photo'(JPEG) → {"success": bool, "odometer_km": number|null, "message": str|null}
+    판독 실패는 HTTP 200 + success=false, 판독기 장애는 503 'ocr_unavailable', 잘못된 업로드는 4xx."""
     import httpx
     img, mime = shrink_image(image)
     try:
         with _lock:
-            r = httpx.post(config.AI_AGENT_URL, files={"image": ("odo.jpg", img, mime)}, timeout=config.LLM_TIMEOUT)
-        r.raise_for_status()
-        j = r.json()
+            r = httpx.post(config.AI_AGENT_URL, files={"photo": ("odo.jpg", img, mime)}, timeout=config.LLM_TIMEOUT)
+        try:
+            j = r.json()
+        except ValueError:
+            j = {}
+        if r.status_code != 200:
+            return {"odo_km": None, "status": "failed", "confidence": 0.0,
+                    "note": f"AI 에이전트 오류 {r.status_code}: {j.get('message') or r.text[:80]}"}
     except Exception as e:
-        return {"odo_km": None, "status": "failed", "confidence": 0.0, "note": f"AI 에이전트 호출 실패: {str(e)[:120]}"}
+        return {"odo_km": None, "status": "failed", "confidence": 0.0, "note": f"AI 에이전트 연결 실패: {str(e)[:120]}"}
     odo = j.get("odometer_km")
-    ok = bool(j.get("success")) and isinstance(odo, int) and odo > 0
+    if isinstance(odo, float) and odo.is_integer():
+        odo = int(odo)
+    ok = bool(j.get("success")) and isinstance(odo, int) and not isinstance(odo, bool) and odo > 0
     return {"odo_km": odo if ok else None, "status": "ok" if ok else "needs_check",
-            "confidence": 1.0 if ok else 0.0, "note": j.get("message") or ""}
+            "confidence": 1.0 if ok else 0.0, "note": j.get("message") or ("" if ok else "누적 주행거리 확인 필요")}
 
 
 def status() -> dict:
