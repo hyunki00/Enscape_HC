@@ -24,6 +24,11 @@ export const api = {
   updateVehicle: (id, v) => req(`/api/vehicles/${id}`, json("PUT", v)),
   deleteVehicle: (id) => req(`/api/vehicles/${id}`, { method: "DELETE" }),
 
+  // ── 조직도 · 프로젝트 · 선택 목록 [A] (조직도 · 프로젝트는 임시 데이터) ──
+  orgUsers: (q) => req(`/api/org/users${qs({ q })}`),
+  projects: () => req("/api/projects"),
+  lists: () => req("/api/lists"),
+
   // ── 예약 [A] ──
   reservations: (p) => req(`/api/reservations${qs(p)}`),
   createReservation: (r) => req("/api/reservations", json("POST", r)),

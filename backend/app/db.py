@@ -70,7 +70,10 @@ class Trip(Base):
     other_cost: Mapped[int | None] = mapped_column(Integer)           # 기타
     fuel_manual: Mapped[int | None] = mapped_column(Integer)          # 유류비 직접 입력 (있으면 자동환산 대신 씀 · 엑셀 J열 덮어씀)
     doc_no: Mapped[str | None] = mapped_column(String(40))             # 업무 문서번호 (엑셀 열 없음, 상세 화면에서)
-    photo_taken_at: Mapped[datetime | None] = mapped_column(DateTime)  # 사진 촬영 시각 (EXIF). 없으면 None = 미확인
+    photo_taken_at: Mapped[datetime | None] = mapped_column(DateTime)  # 출발 사진 촬영 시각 (EXIF). 없으면 None = 미확인
+    end_photo_taken_at: Mapped[datetime | None] = mapped_column(DateTime)  # 도착 사진 촬영 시각 (EXIF)
+    start_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime)   # 출발 사진 업로드 시각 (촬영 시각과 구분)
+    end_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime)
     memo: Mapped[str | None] = mapped_column(Text)
 
     status: Mapped[str] = mapped_column(String(12), default="driving") # driving | done

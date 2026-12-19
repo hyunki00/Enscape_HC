@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from .. import ai, config, rules
@@ -16,6 +16,18 @@ router = APIRouter()
 
 
 # ───────────── 사진 · AI ─────────────
+def exif_taken_at(data: bytes) -> datetime | None:
+    """사진 EXIF의 촬영 시각(DateTimeOriginal). 없으면 None → 화면에 '미확인' (업로드 시각으로 대신하지 않음)."""
+    try:
+        import io
+        from PIL import Image
+        ex = Image.open(io.BytesIO(data)).getexif()
+        raw = ex.get_ifd(0x8769).get(36867) or ex.get(306)        # DateTimeOriginal, 없으면 DateTime
+        return datetime.strptime(str(raw).strip("\x00 "), "%Y:%m:%d %H:%M:%S") if raw else None
+    except Exception:
+        return None
+
+
 def _save_photo(f: UploadFile) -> tuple[str, str, bytes]:
     data = f.file.read()
     if not data:
@@ -51,7 +63,7 @@ def start_trip(vehicle_id: int = Form(...), user_name: str = Form(...), dept: st
         t = Trip(vehicle_id=v.id, kind=v.kind, user_name=user_name, dept=dept, origin=origin, project=project,
                  start_at=datetime.now().replace(second=0, microsecond=0),
                  start_photo=name, start_photo_hash=h, start_odo_ai=res["odo_km"], start_odo=res["odo_km"],
-                 start_ai_status=res["status"])
+                 start_ai_status=res["status"], photo_taken_at=exif_taken_at(data), start_uploaded_at=datetime.now())
         s.add(t)
         s.commit()
         return {"trip": row(t), "ai": res}
@@ -68,6 +80,7 @@ def end_trip(tid: int, photo: UploadFile = File(...)):
         t.end_odo_ai = t.end_odo = res["odo_km"]
         t.end_ai_status = res["status"]
         t.end_at = datetime.now().replace(second=0, microsecond=0)
+        t.end_photo_taken_at, t.end_uploaded_at = exif_taken_at(data), datetime.now()
         t.status = "done"
         s.commit()
         return {"trip": _trip_out(s, t), "ai": res}
@@ -75,26 +88,26 @@ def end_trip(tid: int, photo: UploadFile = File(...)):
 
 class TripPatch(BaseModel):
     """사용자가 확인 · 수정하는 값. AI 최초값(start_odo_ai, end_odo_ai)은 여기서 바꿀 수 없다."""
-    start_odo: int | None = None
-    end_odo: int | None = None
+    start_odo: int | None = Field(None, ge=0)
+    end_odo: int | None = Field(None, ge=0)
     start_at: datetime | None = None
     end_at: datetime | None = None
     origin: str | None = None
     via: str | None = None
     destination: str | None = None
     project: str | None = None
-    fuel_liter: float | None = None
-    fuel_amount: int | None = None
+    fuel_liter: float | None = Field(None, ge=0)
+    fuel_amount: int | None = Field(None, ge=0)
     card_type: str | None = None
     trip_type: str | None = None
     account: str | None = None
     company: str | None = None
-    toll: int | None = None
-    parking: int | None = None
-    daily_allowance: int | None = None
-    holiday_pay: int | None = None
-    other_cost: int | None = None
-    fuel_manual: int | None = None
+    toll: int | None = Field(None, ge=0)
+    parking: int | None = Field(None, ge=0)
+    daily_allowance: int | None = Field(None, ge=0)
+    holiday_pay: int | None = Field(None, ge=0)
+    other_cost: int | None = Field(None, ge=0)
+    fuel_manual: int | None = Field(None, ge=0)
     doc_no: str | None = None
     memo: str | None = None
 
