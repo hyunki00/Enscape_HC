@@ -1,10 +1,12 @@
 """운행 기록: 사진 · AI · 시작 · 종료 · 수정 · 확인 · 목록. [담당: A — 직원 흐름 / 목록 · 확인 · 수정 API는 우정도 사용]"""
 import hashlib
+import io
 import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -28,10 +30,20 @@ def exif_taken_at(data: bytes) -> datetime | None:
         return None
 
 
-def _save_photo(f: UploadFile) -> tuple[str, str, bytes]:
+def _read_photo(f: UploadFile) -> bytes:
     data = f.file.read()
     if not data:
         raise HTTPException(400, "빈 파일이에요")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(422, "사진 파일을 읽을 수 없어요. JPG 또는 PNG로 다시 저장해 첨부해 주세요.") from None
+    return data
+
+
+def _save_photo(f: UploadFile) -> tuple[str, str, bytes]:
+    data = _read_photo(f)
     name = f"{uuid.uuid4().hex}.{(f.filename or 'jpg').rsplit('.', 1)[-1].lower()[:4]}"
     (config.PHOTO_DIR / name).write_bytes(data)
     return name, hashlib.sha256(data).hexdigest(), data
@@ -48,7 +60,7 @@ def photo(name: str):
 @router.post("/api/ai/odometer")
 def read_odometer(photo: UploadFile = File(...)):
     """사진 한 장만 판독해 보기 (저장 안 함). 개발 · 시연용."""
-    return ai.read_odometer(photo.file.read())
+    return ai.read_odometer(_read_photo(photo))
 
 
 # ───────────── 운행 기록 ─────────────

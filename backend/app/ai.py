@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from . import config
 
@@ -124,13 +124,19 @@ def _ask_agent(image: bytes) -> dict:
     POST AI_AGENT_URL, multipart 'photo'(JPEG) → {"success": bool, "odometer_km": number|null, "message": str|null}
     판독 실패는 HTTP 200 + success=false, 판독기 장애는 503 'ocr_unavailable', 잘못된 업로드는 4xx."""
     import httpx
-    img, mime = shrink_image(image)
+    try:
+        img, mime = shrink_image(image)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return {"odo_km": None, "status": "failed", "confidence": 0.0,
+                "note": "사진 파일을 읽을 수 없어요. JPG 또는 PNG로 다시 저장해 주세요."}
     try:
         with _lock:
             r = httpx.post(config.AI_AGENT_URL, files={"photo": ("odo.jpg", img, mime)}, timeout=config.LLM_TIMEOUT)
         try:
             j = r.json()
         except ValueError:
+            j = {}
+        if not isinstance(j, dict):
             j = {}
         if r.status_code != 200:
             return {"odo_km": None, "status": "failed", "confidence": 0.0,
