@@ -30,6 +30,8 @@ export const api = {
   lists: () => req("/api/lists"),                            // → {accounts, sub_accounts, accounts_source, trip_types, companies}
   erpStatus: () => req("/api/erp/status"),
   erpImportVehicles: () => req("/api/erp/vehicles/import", { method: "POST" }),
+  demoSeed: () => req("/api/demo/seed", { method: "POST" }),     // 시연 데이터 넣기 (사진 없음, 적요 '[시연]')
+  demoClear: () => req("/api/demo/clear", { method: "POST" }),
 
   // ── 예약 [A] ──
   reservations: (p) => req(`/api/reservations${qs(p)}`),

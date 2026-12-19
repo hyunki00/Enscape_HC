@@ -22,6 +22,16 @@ export default function Records() {
   const [sort, setSort] = useState("problem");
   const [f, setF] = useState({ kind: "", vehicle_id: "", user: "", date_from: "", date_to: "" });
   const [trips, setTrips] = useState(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [reload, setReload] = useState(0);
+  const hasDemo = (trips || []).some((t) => t.memo?.startsWith("[시연]"));
+  const demo = async () => {
+    setDemoBusy(true); setNotice("");
+    try { const r = hasDemo ? await api.demoClear() : await api.demoSeed(); setNotice(r.message); setReload((n) => n + 1);
+      api.vehicles().then(setVehicles).catch(() => {}); }
+    catch (e) { setDownloadError(e.message); } finally { setDemoBusy(false); }
+  };
   const [vehicles, setVehicles] = useState([]);
   const [error, setError] = useState(null);
   const [downloadError, setDownloadError] = useState("");
@@ -67,7 +77,7 @@ export default function Records() {
     if (f.date_from && f.date_to && f.date_from > f.date_to) { setError("종료일은 시작일 이후여야 해요."); return; }
     api.trips({ ...f, date_to: endExclusive(f.date_to) }).then((data) => active && setTrips(data)).catch((e) => active && setError(e.message));
     return () => { active = false; };
-  }, [f]);
+  }, [f, reload]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   return (
@@ -75,6 +85,8 @@ export default function Records() {
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginTop: 16 }}>
         <h1>운행 기록</h1>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <button className="btn btn-s" disabled={demoBusy} onClick={demo} title="빈 서버에서 바로 시연할 수 있게 예시 운행 8건 · 예약 3건을 넣어요 (사진 없음)">
+            {demoBusy ? "넣는 중…" : hasDemo ? "시연 데이터 지우기" : "시연 데이터 넣기"}</button>
           <button className="btn btn-s" onClick={() => setShowStats(!showStats)}>{showStats ? "운영 통계 닫기" : "운영 통계"}</button>
           <button className="btn btn-p" disabled={downloading || !trips || selectedVehicle?.kind !== "corporate"} onClick={() => download("corporate")}>운행기록부 엑셀</button>
         </div>
@@ -117,6 +129,7 @@ export default function Records() {
 
         {selectedVehicle?.kind !== "corporate" && <p style={{ color: "var(--text-muted)", fontSize: 14 }}>법인차량 운행기록부는 차량을 선택하면 내려받을 수 있어요.</p>}
         {downloadError && <p role="alert" style={{ color: "var(--bad-fg)" }}>{downloadError}</p>}
+        {notice && <p role="status" className="badge ok" style={{ margin: "8px 0 0" }}>{notice}</p>}
         <div className="table-box" style={{ marginTop: 20 }}>
           <table className="t">
             <thead><tr>

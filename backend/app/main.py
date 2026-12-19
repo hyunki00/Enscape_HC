@@ -7,13 +7,14 @@
   org.py           조직도 · 프로젝트            A
   vehicles.py      차량                         우정
   exports.py       엑셀 다운로드                우정
+  demo.py          시연 데이터 넣기 · 지우기     A
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import ai, config
 from .db import create_tables
-from .routers import exports, org, reservations, trips, vehicles
+from .routers import demo, exports, org, reservations, trips, vehicles
 from .seed import seed
 
 app = FastAPI(title="차량 운행일지 API")
@@ -21,7 +22,7 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_meth
 create_tables()
 seed()
 
-for r in (trips, reservations, org, vehicles, exports):
+for r in (trips, reservations, org, vehicles, exports, demo):
     app.include_router(r.router)
 
 
