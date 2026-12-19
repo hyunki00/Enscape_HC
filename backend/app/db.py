@@ -22,6 +22,7 @@ class Vehicle(Base):
     model: Mapped[str] = mapped_column(String(40))                     # 차종
     kind: Mapped[str] = mapped_column(String(10), default="corporate") # corporate | personal
     owner: Mapped[str | None] = mapped_column(String(40))              # 개인차량 주인
+    capacity: Mapped[int | None] = mapped_column(Integer)              # 차량 탑승 정원
     oil_cycle_km: Mapped[int | None] = mapped_column(Integer)          # 선택: 엔진오일 교환 주기
     tire_cycle_km: Mapped[int | None] = mapped_column(Integer)         # 선택: 타이어 교환 주기
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -101,4 +102,15 @@ class Reservation(Base):
 
 
 def create_tables():
+    """표 만들기 + 기존 DB에 새 컬럼이 빠져 있으면 추가 (app.db를 안 지워도 되게).
+    모델에 있는데 DB 표에 없는 컬럼을 찾아 ALTER TABLE ADD COLUMN 한다 (값은 NULL)."""
+    from sqlalchemy import inspect
+
     Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        insp = inspect(conn)
+        for table in Base.metadata.sorted_tables:
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in existing:
+                    conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}")

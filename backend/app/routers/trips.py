@@ -114,10 +114,33 @@ class TripPatch(BaseModel):
 
 @router.patch("/api/trips/{tid}")
 def patch_trip(tid: int, body: TripPatch):
+    updates = body.model_dump(exclude_unset=True)
+
+    # 1. 저장 전 경비 및 ODO 검증
+    if rules.invalid_trip_values(updates):
+        raise HTTPException(
+            422,
+            "경비와 누적 주행거리는 0 이상의 올바른 숫자로 입력해 주세요."
+        )
+
     with Session() as s:
         t = s.get(Trip, tid) or not_found()
-        for k, val in body.model_dump(exclude_unset=True).items():
+
+        # 2. 실제 변경 여부 확인
+        changed = any(
+            getattr(t, k) != val
+            for k, val in updates.items()
+        )
+
+        # 3. 운행 정보 수정
+        for k, val in updates.items():
             setattr(t, k, val)
+
+        # 4. 변경된 기록은 관리자 재확인 필요
+        if changed:
+            t.confirmed = False
+
+        # 5. DB 저장 및 응답
         s.commit()
         return _trip_out(s, t)
 
