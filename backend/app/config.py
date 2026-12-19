@@ -25,3 +25,8 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 LLM_KEY = os.getenv("LLM_KEY", "")
 LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "")   # 사내 LLM: none
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "90"))
+
+# 해커톤 ERP (조직도 · 프로젝트 · 법인차량 · 비용 계정). 키는 .env에만. 비어 있으면 임시 데이터로 동작
+ERP_BASE_URL = os.getenv("ERP_BASE_URL", "").rstrip("/")
+ERP_API_KEY = os.getenv("ERP_API_KEY", "")
+ERP_TIMEOUT = float(os.getenv("ERP_TIMEOUT", "6"))

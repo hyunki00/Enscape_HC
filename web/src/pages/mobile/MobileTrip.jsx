@@ -79,9 +79,9 @@ export default function MobileTrip() {
   const [vid, setVid] = useState("");
   const [newCar, setNewCar] = useState(null);                      // 개인차량 등록 폼 {plate, model}
   const [user, setUser] = useState({ user_name: "", dept: "" });
-  const [people, setPeople] = useState([]);
-  const [projects, setProjects] = useState([]);
-  const [lists, setLists] = useState({ accounts: [], trip_types: [], companies: [] });
+  const [people, setPeople] = useState({ source: "temp", users: [] });
+  const [projects, setProjects] = useState({ source: "temp", projects: [] });
+  const [lists, setLists] = useState({ accounts: [], sub_accounts: {}, trip_types: [], companies: [] });
   const [rate, setRate] = useState(190);
   const [info, setInfo] = useState({ origin: "본사", project: "" }); // 출발 전 입력
   const [form, setForm] = useState({});                             // 확인 단계 입력 (PATCH로 보냄)
@@ -94,10 +94,15 @@ export default function MobileTrip() {
   const [saved, setSaved] = useState(false);
 
   const loadVehicles = () => api.vehicles().then(setVehicles);
+  const timer = useRef();
+  const searchProjects = (q) => {                                  // 입력이 멈추면 0.3초 뒤 ERP 검색
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => api.projects(q.trim()).then((r) => r.projects.length && setProjects(r)).catch(() => {}), 300);
+  };
   useEffect(() => {
     loadVehicles();
     api.orgUsers("").then(setPeople).catch(() => {});
-    api.projects().then(setProjects).catch(() => {});
+    api.projects("").then(setProjects).catch(() => {});
     api.lists().then(setLists).catch(() => {});
     api.health().then((h) => setRate(h.fuel_rate)).catch(() => {});
   }, []);
@@ -116,11 +121,12 @@ export default function MobileTrip() {
   const start = (photo) => run(async () => {
     const r = await api.startTrip({ vehicle_id: vid, ...user, origin: info.origin, project: info.project }, photo);
     setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km);
-    setForm({ start_at: local(r.trip.start_at), destination: "", via: "", company: "", trip_type: lists.trip_types[0] || "", account: lists.accounts[1] || "", doc_no: "" });
+    setForm({ start_at: local(r.trip.start_at), destination: "", via: "", company: "", trip_type: lists.trip_types[0] || "", account: lists.accounts.find((a) => a.includes("여비교통")) || lists.accounts[0] || "", doc_no: "" });
   });
   const saveStart = () => run(async () => {
     const p = { start_odo: odo, start_at: form.start_at || null, destination: form.destination, origin: info.origin, project: info.project };
-    if (personal) Object.assign(p, { via: form.via, company: form.company, trip_type: form.trip_type, account: form.account, doc_no: form.doc_no });
+    if (personal) Object.assign(p, { via: form.via, company: form.company, trip_type: form.trip_type, account: form.account, doc_no: form.doc_no,
+      ...(form.sub_account ? { memo: `세부계정: ${form.sub_account}` } : {}) });
     setTrip(await api.patchTrip(trip.id, p)); setAi(null);
   });
   const end = (photo) => run(async () => {
@@ -152,12 +158,12 @@ export default function MobileTrip() {
         <>
           <Tabs value={kind} onChange={(k) => { setKind(k); setVid(""); }} items={[["corporate", "법인차량"], ["personal", "개인차량"]]} />
           <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <Field label="이름" hint="조직도 API 연동 전 · 직접 입력">
-              <input className="inp" list="people" value={user.user_name} onChange={(e) => {
-                const p = people.find((x) => x.name === e.target.value);
+            <Field label="이름" hint={people.source === "erp" ? "ERP 조직도에서 고르면 부서가 채워져요" : "조직도 연결 전 · 임시 데이터 · 직접 입력"}>
+              <input className="inp" list="people" value={user.user_name} autoComplete="off" onChange={(e) => {
+                const p = people.users.find((x) => x.name === e.target.value);
                 setUser({ user_name: e.target.value, dept: p ? p.dept : user.dept });
               }} />
-              <datalist id="people">{people.map((p) => <option key={p.name} value={p.name}>{p.dept}</option>)}</datalist>
+              <datalist id="people">{people.users.map((p) => <option key={p.name + p.dept} value={p.name}>{p.dept}</option>)}</datalist>
             </Field>
             <Field label="부서"><input className="inp" value={user.dept} onChange={(e) => setUser({ ...user, dept: e.target.value })} /></Field>
             <Field label="차량">
@@ -178,11 +184,10 @@ export default function MobileTrip() {
               </div>
             )}
             <Field label="출발지"><input className="inp" value={info.origin} onChange={(e) => setInfo({ ...info, origin: e.target.value })} /></Field>
-            <Field label="프로젝트" hint="프로젝트 API 연동 전 · 임시 목록">
-              <select className="inp" value={info.project} onChange={(e) => setInfo({ ...info, project: e.target.value })}>
-                <option value="">선택 안 함</option>
-                {projects.map((p) => <option key={p.code} value={p.name}>{p.name}</option>)}
-              </select>
+            <Field label="프로젝트" hint={projects.source === "erp" ? "ERP 프로젝트 · 번호나 이름 2자 이상 입력" : "프로젝트 연결 전 · 임시 목록"}>
+              <input className="inp" list="projects" value={info.project} autoComplete="off" placeholder="선택 안 함"
+                onChange={(e) => { const q = e.target.value; setInfo({ ...info, project: q }); searchProjects(q); }} />
+              <datalist id="projects">{projects.projects.map((p) => <option key={p.code + p.name} value={p.name}>{p.code}</option>)}</datalist>
             </Field>
           </section>
         </>
@@ -205,6 +210,10 @@ export default function MobileTrip() {
                   <Field label="계정과목"><select className="inp" value={form.account || ""} onChange={set("account")}>
                     {lists.accounts.map((c) => <option key={c} value={c}>{label(c)}</option>)}</select></Field>
                 </div>
+                {(lists.sub_accounts?.[form.account] || []).length > 0 && (
+                  <Field label="세부 계정 (적요에 기록)"><select className="inp" value={form.sub_account || ""} onChange={set("sub_account")}>
+                    <option value="">선택 안 함</option>{lists.sub_accounts[form.account].map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+                )}
                 <Field label="업무 문서번호"><input className="inp" value={form.doc_no || ""} onChange={set("doc_no")} placeholder="예: 출장-2026-123" /></Field>
               </>
             )}
