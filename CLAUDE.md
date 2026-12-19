@@ -57,6 +57,37 @@
 
 AI 팀원의 에이전트가 준비되기 전에도 개발이 막히지 않도록 백엔드에 **AI 어댑터**가 있다 (§5).
 
+### 1-1. 업무 분담 (코드 담당 2명 + AI 팀원)
+
+**흐름(직원 쪽)과 관리자 쪽으로 나눈다. 각자 자기 파일만 고치면 충돌이 거의 안 난다.**
+
+| 담당 | 화면 (web/src/pages) | 서버 (backend/app) | 기능 ID |
+|---|---|---|---|
+| **우정** — 직원 흐름 · 예약 · AI 연결 · 배포 | `mobile/MobileTrip.jsx` (개인차량 등록 · 경비 · 일시 수정 · 프로젝트 선택 · EXIF), `employee/MyRecords.jsx`, `Reservations.jsx` (변경 · 시간표) | `routers/trips.py`, `routers/reservations.py`, `routers/org.py`, `ai.py` (AI 팀원과 규격 맞추기) | M-01~M-10, W-02~W-09, W-19~W-20 |
+| **팀원** — 관리자 화면 · 검증 · 엑셀 · 발표 자료 | `admin/Records.jsx`, `admin/RecordDetail.jsx` (**기록 수정 폼**), `admin/Vehicles.jsx` (정원 · 정비 주기 등) | `routers/vehicles.py`, `routers/exports.py`, `excel.py` (27건 초과 · 드롭다운 확인), `rules.py` (경비 음수 등 새 규칙 + 테스트) | W-10~W-18, 선택 기능(정비 알림 · 운영 통계) |
+| **AI 팀원** | — | 에이전트 별도 (`POST /ai/odometer`, §5 규격) | 계기판 판독 정확도 |
+
+**같이 쓰는 파일 — 고치기 전에 상대에게 한마디**
+| 파일 | 규칙 |
+|---|---|
+| `backend/app/db.py` | 컬럼 추가는 **알리고** 추가. 추가 후 각자 `backend/data/app.db` 지우고 서버 재시작 |
+| `web/src/api.js` | 자기 함수는 자기 구역 주석 아래에 **추가만**. 남의 함수 이름 · 인자 바꾸지 않기 |
+| `web/src/styles.css` | 기존 클래스 수정 금지, 새 클래스는 **파일 맨 아래에 추가만** |
+| `routers/trips.py`의 `TripPatch` · `_trip_out` | 관리자 수정 폼(팀원)도 이걸 쓴다. 필드 추가는 OK, 기존 필드 이름 바꾸기 · 삭제 금지 |
+| `CLAUDE.md` | §4 체크리스트 상태는 각자 자기 기능만 갱신 |
+
+**Git 진행 방법**
+```powershell
+git checkout -b feat/employee      # 우정       (팀원은 feat/admin)
+# … 작업 …
+git add . ; git commit -m "M-07 개인차량 경비 입력"
+git pull origin main               # 1시간에 한 번 이상 main 받아서 합치기
+git push origin feat/employee      # GitHub에서 main으로 합치기(PR)
+```
+- 커밋 전 `cd backend; pytest -q` 와 `cd web; npm run build` 통과 확인.
+- **15:20 이후에는 main에만 작게 커밋** (배포 · 녹화 직전에 큰 병합 금지).
+- 커밋 메시지에 기능 ID를 적는다 (`W-15 운행 기록 수정 폼`).
+
 ## 2. 기술 스택과 실행
 
 - 프론트: React 18 + Vite 5 (`web/`) — **모바일 앱은 같은 프로젝트의 반응형 웹 화면 `/m`** (휴대폰 브라우저로 접속)
@@ -83,7 +114,14 @@ CLAUDE.md            ← 이 파일 (작업 기준)
 README.md            실행 방법 · 시연 규칙
 .env.example         환경변수 목록 (AI 주소 · 키 · 모델, CORS, 유류비 단가)
 backend/
-  app/main.py        API 전부 (차량 · 예약 · 운행 · 사진 · 엑셀 · 조직도/프로젝트 임시)
+  app/main.py        앱 생성 · 라우터 연결 · /api/health
+  app/routers/       기능별 API (담당은 §1-1)
+    trips.py         운행 기록 · 사진 · AI 판독 · 시작/종료/수정/확인 · 목록
+    reservations.py  예약 (겹침 409)
+    org.py           조직도 · 프로젝트 (임시)
+    vehicles.py      차량 CRUD
+    exports.py       엑셀 다운로드
+  app/common.py      공용 도우미 (row, not_found)
   app/ai.py          AI 호출은 여기 한 곳뿐 (openai | agent | mock)
   app/rules.py       검증 규칙 · 예약 겹침 · 유류비 계산
   app/excel.py       회사 양식 채우기
