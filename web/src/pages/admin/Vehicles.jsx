@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ConfirmModal } from "../../components/Modal.jsx";
 import { api, fmt } from "../../api.js";
 
 const EMPTY = { plate: "", model: "", kind: "corporate", capacity: "", oil_cycle_km: 10000, tire_cycle_km: 50000 };
@@ -28,8 +29,9 @@ export default function Vehicles() {
       setForm(EMPTY); setEditing(null); await load();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
+  const [asking, setAsking] = useState(null);                  // 삭제 확인 모달에 띄울 차량
   const remove = async (v) => {
-    if (!confirm(`${v.plate} 차량을 삭제할까요? 기존 운행 기록은 보존됩니다.`)) return;
+    setAsking(null);
     setError(null); setNotice(""); setBusy(true);
     try { await api.deleteVehicle(v.id); if (editing === v.id) { setEditing(null); setForm(EMPTY); } await load(); setNotice("차량을 삭제했습니다."); }
     catch(e) { setError(e.message); } finally { setBusy(false); }
@@ -38,6 +40,8 @@ export default function Vehicles() {
 
   return (
     <>
+      {asking && <ConfirmModal title="차량 삭제" busy={busy} onCancel={() => setAsking(null)} onConfirm={() => remove(asking)}
+        message={`${asking.plate} ${asking.model} 차량을 목록에서 삭제할까요? 기존 운행 기록은 그대로 남아요.`} />}
       <h1 style={{ marginTop: 16 }}>차량 목록</h1>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 24, marginTop: 24, alignItems: "flex-start" }}>
         <section className="glass" style={{ flex: "999 1 640px", minWidth: 0 }}>
@@ -50,7 +54,7 @@ export default function Vehicles() {
                   <td className="num">{fmt(v.oil_cycle_km)} km</td><td className="num">{fmt(v.tire_cycle_km)} km</td>
                   <td><div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                     <button className="btn btn-s" style={{ height: 32 }} disabled={busy} onClick={() => { setEditing(v.id); setForm(v); setError(null); setNotice(""); }}>수정</button>
-                    <button className="btn btn-d" style={{ height: 32 }} disabled={busy} onClick={() => remove(v)}>삭제</button>
+                    <button className="btn btn-d" style={{ height: 32 }} disabled={busy} onClick={() => setAsking(v)}>삭제</button>
                   </div></td></tr>
               ))}</tbody>
             </table>

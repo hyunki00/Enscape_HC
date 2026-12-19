@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, dt, fmt } from "../../api.js";
+import { PhotoModal } from "../../components/Modal.jsx";
 
 function OdoPanel({ title, time, photo, ai, final, aiStatus }) {
+  const [zoom, setZoom] = useState(false);
   const changed = ai != null && final !== ai;
   return (
     <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between" }}><h2>{title}</h2><span style={{ color: "var(--text-muted)", fontSize: 14 }}>{dt(time)}</span></div>
-      {photo ? <a href={api.photoUrl(photo)} target="_blank" rel="noreferrer"><img className="photo" src={api.photoUrl(photo)} alt={`${title} 사진`} /></a>
+      {zoom && <PhotoModal src={api.photoUrl(photo)} title={`${title} 사진`} onClose={() => setZoom(false)} />}
+      {photo ? <button className="photo-btn" onClick={() => setZoom(true)} aria-label={`${title} 사진 크게 보기`}><img className="photo" src={api.photoUrl(photo)} alt={`${title} 사진`} /></button>
              : <div className="photo" style={{ display: "grid", placeItems: "center", color: "var(--text-muted)" }}>사진 없음</div>}
       <div className="table-box"><table className="t t-compact"><thead><tr><th>항목</th><th className="num">AI 인식값</th><th className="num">최종값</th></tr></thead>
         <tbody><tr><td>누적 주행거리 (ODO)</td>
@@ -40,6 +43,10 @@ function EditForm({ trip, onCancel, onSaved }) {
   const fields = [...FIELDS, ...(trip.kind === "corporate" ? CORPORATE : PERSONAL.filter(([key]) => !["daily_allowance", "holiday_pay", "other_cost"].includes(key) || key in trip))];
   const initial = () => Object.fromEntries(fields.map(([key, , type]) => [key, type === "datetime-local" ? (trip[key]?.slice(0, 16) || "") : (trip[key] ?? "")]));
   const [form, setForm] = useState(initial);
+  const [lists, setLists] = useState(null);                     // 계정과목 · 외근/출장: 사원 화면과 같은 목록(ERP · 양식 '목록' 시트)
+  useEffect(() => { api.lists().then(setLists).catch(() => {}); }, []);
+  const choicesFor = (key, fallback) => (key === "account" && lists?.accounts?.length ? lists.accounts
+    : key === "trip_type" && lists?.trip_types?.length ? lists.trip_types : fallback);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const save = async (event) => {
@@ -82,8 +89,8 @@ function EditForm({ trip, onCancel, onSaved }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,230px),1fr))", gap: 16 }}>
         {fields.map(([key, label, type, choices]) => <label className="field" key={key}>{label}
           {type === "select" ? <select className="inp" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
-            <option value="">선택 안 함</option>{choices.map((c) => <option key={c}>{c}</option>)}
-            {form[key] && !choices.includes(form[key]) && <option>{form[key]}</option>}
+            <option value="">선택 안 함</option>{choicesFor(key, choices).map((c) => <option key={c} value={c}>{c.replace(/\s+/g, "")}</option>)}
+            {form[key] && !choicesFor(key, choices).includes(form[key]) && <option>{form[key]}</option>}
           </select> : <input className="inp" type={type} value={form[key]} min={type === "number" ? 0 : undefined} step={type === "number" ? (key === "fuel_liter" ? "any" : 1) : undefined}
             disabled={trip.status === "driving" && ["end_at","end_odo"].includes(key)} onChange={(e) => setForm({ ...form, [key]: e.target.value })}/>}
         </label>)}

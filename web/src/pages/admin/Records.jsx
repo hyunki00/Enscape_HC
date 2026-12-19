@@ -13,7 +13,13 @@ function statusBadge(t) {
   </div>;
 }
 
+// 정렬: 이상(bad) → 경고(warn) → 미확인 → 운행 중 → 확인, 같은 단계는 최근 출발부터
+const rank = (t) => t.warnings.some((w) => w.level === "bad") ? 0 : t.warnings.some((w) => w.level === "warn") ? 1
+  : t.status === "driving" ? 3 : t.confirmed ? 4 : 2;
+const SORTS = [["problem", "확인할 기록 먼저"], ["recent", "최근 출발순"]];
+
 export default function Records() {
+  const [sort, setSort] = useState("problem");
   const [f, setF] = useState({ kind: "", vehicle_id: "", user: "", date_from: "", date_to: "" });
   const [trips, setTrips] = useState(null);
   const [vehicles, setVehicles] = useState([]);
@@ -85,6 +91,15 @@ export default function Records() {
               ))}
             </div>
           </div>
+          <div className="field"><span>정렬</span>
+            <div role="tablist" style={{ display: "inline-flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--blue-100)" }}>
+              {SORTS.map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={sort === k} onClick={() => setSort(k)}
+                  style={{ height: 32, padding: "0 14px", border: 0, borderRadius: 9, font: "inherit", fontSize: 13, fontWeight: 650, cursor: "pointer",
+                    background: sort === k ? "var(--brand)" : "transparent", color: sort === k ? "#fff" : "var(--text-title)" }}>{label}</button>
+              ))}
+            </div>
+          </div>
           <label className="field">차량
             <select className="inp" value={f.vehicle_id} onChange={set("vehicle_id")}>
               <option value="">전체 차량</option>
@@ -109,7 +124,7 @@ export default function Records() {
               <th className="num">출발 ODO</th><th className="num">도착 ODO</th><th className="num">거리(km)</th><th>목적지</th>
             </tr></thead>
             <tbody>
-              {trips?.map((t) => (
+              {trips && [...trips].sort((a, b) => (sort === "problem" ? rank(a) - rank(b) : 0) || String(b.start_at).localeCompare(String(a.start_at))).map((t) => (
                 <tr key={t.id}>
                   <td>{statusBadge(t)}</td>
                   <td><span className={`badge ${t.kind === "corporate" ? "info" : "neu"}`}>{t.kind === "corporate" ? "법인" : "개인"}</span></td>

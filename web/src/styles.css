@@ -67,3 +67,17 @@ a { color: var(--brand); }
 .m-page .inp { height: auto; padding: 18px 16px; font-size: 16px; }
 .photo { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; border: 1px solid var(--blue-200); background: var(--surface-soft); }
 .t-compact th, .t-compact td { padding: 10px 12px; font-size: 14px; }
+
+/* ── 모달 (디자인 가이드 7장: 바탕 #F5F8FE · 모서리 12px · 여백 32px · 덮개 rgba(11,31,77,.28)) ── */
+.modal-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px;
+  background: rgba(11, 31, 77, 0.28); animation: fade .15s ease; }
+.modal { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 32px; border-radius: 12px;
+  background: var(--surface-soft); box-shadow: 0 24px 64px rgba(0, 59, 144, 0.30), 0 4px 16px rgba(0, 59, 144, 0.08); }
+.modal.wide { width: min(1100px, 100%); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.modal img.full { display: block; width: 100%; max-height: calc(100vh - 160px); object-fit: contain; border-radius: 12px;
+  border: 1px solid var(--blue-200); background: #fff; }
+.photo-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 600px) { .modal { padding: 24px; } }
