@@ -70,7 +70,7 @@ def fuel_cost(distance_km: int | None, rate: int) -> int:
 
 
 # TripPatch에서도 이 공통 함수를 호출하면 저장 전 검증이 가능하다.
-EXPENSE_FIELDS = ("fuel_liter", "fuel_amount", "toll", "parking", "daily_allowance", "holiday_pay", "other_expense")
+EXPENSE_FIELDS = ("fuel_liter", "fuel_amount", "toll", "parking", "daily_allowance", "holiday_pay", "other_cost", "fuel_manual")
 ODO_FIELDS = ("start_odo", "end_odo")
 
 def invalid_trip_values(values) -> list[str]:

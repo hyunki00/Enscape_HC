@@ -2,11 +2,11 @@
 자동 문서: http://localhost:8000/docs
 
 기능별 라우터 (app/routers/) — 담당이 나뉘어 있으니 남의 파일은 고치기 전에 말하기 (CLAUDE.md '업무 분담')
-  trips.py         운행 기록 · 사진 · AI        우정
-  reservations.py  예약                         우정
-  org.py           조직도 · 프로젝트            우정
-  vehicles.py      차량                         팀원
-  exports.py       엑셀 다운로드                팀원
+  trips.py         운행 기록 · 사진 · AI        A
+  reservations.py  예약                         A
+  org.py           조직도 · 프로젝트            A
+  vehicles.py      차량                         우정
+  exports.py       엑셀 다운로드                우정
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware

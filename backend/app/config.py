@@ -7,10 +7,10 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent          # backend/
 load_dotenv(ROOT.parent / ".env")                       # 저장소 맨 위의 .env
 
-DATA_DIR = ROOT / "data"                                # DB · 업로드 사진 (GitHub에 안 올라감)
+DATA_DIR = Path(os.getenv("DATA_DIR") or ROOT / "data")  # DB · 업로드 사진 (GitHub에 안 올라감). 배포: 디스크 경로
 PHOTO_DIR = DATA_DIR / "photos"
-TEMPLATE_DIR = ROOT / "templates"                       # 회사 엑셀 양식
-DATA_DIR.mkdir(exist_ok=True)
+TEMPLATE_DIR = ROOT / "templates"                       # 회사 엑셀 양식 (배포 때는 app/serve.py가 비밀 값에서 복원)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 PHOTO_DIR.mkdir(exist_ok=True)
 
 DATABASE_URL = os.getenv("DATABASE_URL") or f"sqlite:///{(DATA_DIR / 'app.db').as_posix()}"

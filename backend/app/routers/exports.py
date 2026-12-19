@@ -1,4 +1,4 @@
-"""엑셀 다운로드 (회사 양식). [담당: 팀원]"""
+"""엑셀 다운로드 (회사 양식). [담당: 우정]"""
 from datetime import datetime, timedelta
 from urllib.parse import quote
 

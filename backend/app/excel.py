@@ -106,9 +106,10 @@ def personal_expense(user_name, dept, trips, rate: int) -> bytes:
         ws[f"I{r}"] = t.distance
         ws[f"K{r}"] = t.toll or 0
         ws[f"L{r}"] = t.parking or 0
-        # 팀원 DB 필드가 추가되면 자동으로 엑셀에도 반영 (기존 스키마와 호환).
-        for col, key in (("M", "daily_allowance"), ("N", "holiday_pay"), ("O", "other_expense")):
+        for col, key in (("M", "daily_allowance"), ("N", "holiday_pay"), ("O", "other_cost")):
             ws[f"{col}{r}"] = getattr(t, key, None) or 0
+        if getattr(t, "fuel_manual", None) is not None:   # 유류비를 직접 입력했으면 수식 대신 그 값 (한 번만 합산되게)
+            ws[f"J{r}"] = t.fuel_manual
     return _save(wb)
 
 

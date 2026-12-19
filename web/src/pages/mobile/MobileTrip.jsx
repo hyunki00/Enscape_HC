@@ -2,92 +2,290 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fmt } from "../../api.js";
 
-// 휴대폰 화면: 차량 선택 → 출발 사진 → AI ODO 확인 → (운행) → 도착 사진 → AI ODO 확인 → 저장
-// 카메라 촬영과 기존 사진 업로드 둘 다: <input type=file accept=image/*> (capture를 안 붙이면 휴대폰이 둘 중 고르게 해 줌)
-function PhotoButton({ label, onPick, busy, disabled }) {
+/* 휴대폰 화면 [담당: A]
+   1 시작: 법인/개인 → 차량(개인은 바로 등록 가능) · 사용자 · 출발지 · 프로젝트 → 출발 계기판 촬영/업로드
+   2 출발 확인: AI ODO 확인 · 수정, 출발 일시, 목적지 (+ 개인: 경유지 · 업체 · 외근/출장 · 계정과목 · 문서번호)
+   3 운행 중 → 도착 계기판 촬영/업로드
+   4 도착 확인: AI ODO 확인 · 수정, 도착 일시, 거리, 경비 (법인: 주유 · 카드 / 개인: 유류비 · 통행료 · 주차 · 일비 · 휴일 · 기타)
+   5 저장 완료: 거리 · 경고
+   카메라와 기존 사진 둘 다: accept="image/*" (capture를 붙이지 않으면 휴대폰이 둘 중 고르게 해 줌) */
+
+const local = (s) => (s ? s.slice(0, 16) : "");                       // "2026-12-19T11:56:00" → datetime-local 값
+const toInt = (v) => (v === "" || v == null ? null : Number(String(v).replace(/[^\d]/g, "")));
+const label = (v) => String(v).replace(/\s+/g, "");                   // "외    근" → "외근" (값은 엑셀 그대로 저장)
+
+function Tabs({ value, onChange, items }) {
+  return (
+    <div role="tablist" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--blue-100)" }}>
+      {items.map(([k, text]) => (
+        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)}
+          style={{ flex: 1, height: 44, border: 0, borderRadius: 9, font: "inherit", fontSize: 15, fontWeight: 650, cursor: "pointer",
+            background: value === k ? "var(--brand)" : "transparent", color: value === k ? "#fff" : "var(--text-title)" }}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+function Field({ label: text, children, hint }) {
+  return <label className="field">{text}{children}{hint && <span style={{ fontSize: 13, fontWeight: 400 }}>{hint}</span>}</label>;
+}
+
+function Money({ label: text, value, onChange, unit = "원" }) {
+  return (
+    <Field label={`${text} (${unit})`}>
+      <input className="inp num" inputMode="numeric" value={value ?? ""} placeholder="0"
+        onChange={(e) => onChange(toInt(e.target.value))} />
+    </Field>
+  );
+}
+
+function PhotoButton({ label: text, onPick, busy, disabled, secondary }) {
   const ref = useRef();
   return (
     <>
-      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && onPick(e.target.files[0])} />
-      <button className="btn btn-p m-btn" disabled={busy || disabled} onClick={() => ref.current.click()}>{busy ? "AI가 계기판을 읽는 중…" : label}</button>
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { e.target.files[0] && onPick(e.target.files[0]); e.target.value = ""; }} />
+      <button className={`btn ${secondary ? "btn-s" : "btn-p"} m-btn`} disabled={busy || disabled} onClick={() => ref.current.click()}>{busy ? "AI가 계기판을 읽는 중…" : text}</button>
     </>
   );
 }
 
-function OdoConfirm({ title, ai, value, setValue }) {
+function OdoConfirm({ title, ai, value, setValue, photo, takenAt, showTaken }) {
   const bad = ai.status !== "ok";
   return (
     <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h2>{title}</h2><span className={`badge ${bad ? "warn" : "info"}`}>{bad ? "확인 필요" : "AI 인식"}</span>
       </div>
-      <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>AI 인식값 {ai.odo_km == null ? "없음 (판독 실패)" : `${fmt(ai.odo_km)} km`}</p>
-      <label className="field">누적 주행거리 (km)
-        <input className={`inp num ${bad && !value ? "error" : ""}`} inputMode="numeric" value={value ?? ""} placeholder="직접 입력"
-          onChange={(e) => setValue(e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")))} />
-      </label>
+      {photo && <img className="photo" src={api.photoUrl(photo)} alt={`${title} 사진`} />}
+      <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>
+        AI 인식값 {ai.odo_km == null ? "없음 (판독 실패 · 다시 찍거나 직접 입력)" : `${fmt(ai.odo_km)} km`}
+      </p>
+      <Field label="누적 주행거리 ODO (km)">
+        <input className={`inp num ${!value ? "error" : ""}`} inputMode="numeric" value={value ?? ""} placeholder="직접 입력"
+          onChange={(e) => setValue(toInt(e.target.value))} />
+      </Field>
+      {showTaken && (
+        <p style={{ margin: 0, fontSize: 14 }}>사진 촬영 시각 {takenAt
+          ? <span className="badge ok">{new Date(takenAt).toLocaleString("ko-KR", { hour12: false })}</span>
+          : <span className="badge warn">미확인</span>}</p>
+      )}
     </section>
   );
 }
 
 export default function MobileTrip() {
+  const [kind, setKind] = useState("corporate");
   const [vehicles, setVehicles] = useState([]);
   const [vid, setVid] = useState("");
+  const [newCar, setNewCar] = useState(null);                      // 개인차량 등록 폼 {plate, model}
   const [user, setUser] = useState({ user_name: "", dept: "" });
+  const [people, setPeople] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [lists, setLists] = useState({ accounts: [], trip_types: [], companies: [] });
+  const [rate, setRate] = useState(190);
+  const [info, setInfo] = useState({ origin: "본사", project: "" }); // 출발 전 입력
+  const [form, setForm] = useState({});                             // 확인 단계 입력 (PATCH로 보냄)
+  const [manualFuel, setManualFuel] = useState(false);
   const [trip, setTrip] = useState(null);
   const [ai, setAi] = useState(null);
   const [odo, setOdo] = useState(null);
-  const [dest, setDest] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  useEffect(() => { api.vehicles().then(setVehicles); }, []);
+  const [saved, setSaved] = useState(false);
 
-  const step = !trip ? "start" : trip.status === "driving" ? (ai ? "confirmStart" : "driving") : "confirmEnd";
+  const loadVehicles = () => api.vehicles().then(setVehicles);
+  useEffect(() => {
+    loadVehicles();
+    api.orgUsers("").then(setPeople).catch(() => {});
+    api.projects().then(setProjects).catch(() => {});
+    api.lists().then(setLists).catch(() => {});
+    api.health().then((h) => setRate(h.fuel_rate)).catch(() => {});
+  }, []);
+
+  const personal = kind === "personal";
+  const myCars = vehicles.filter((v) => v.kind === kind && (!personal || !v.owner || v.owner === user.user_name));
+  const step = saved ? "saved" : !trip ? "start" : trip.status === "driving" ? (ai ? "confirmStart" : "driving") : "confirmEnd";
+  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v?.target ? v.target.value : v }));
   const run = async (fn) => { setBusy(true); setError(null); try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
 
-  const start = (photo) => run(async () => { const r = await api.startTrip({ vehicle_id: vid, ...user }, photo); setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km); });
-  const saveStart = () => run(async () => { setTrip(await api.patchTrip(trip.id, { start_odo: odo, destination: dest })); setAi(null); });
-  const end = (photo) => run(async () => { const r = await api.endTrip(trip.id, photo); setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km); });
-  const saveEnd = () => run(async () => { setTrip(await api.patchTrip(trip.id, { end_odo: odo })); setAi({ ...ai, saved: true }); });
+  const addCar = () => run(async () => {
+    const v = await api.createVehicle({ plate: newCar.plate.trim(), model: newCar.model.trim(), kind: "personal", owner: user.user_name || null });
+    await loadVehicles(); setVid(String(v.id)); setNewCar(null);
+  });
+
+  const start = (photo) => run(async () => {
+    const r = await api.startTrip({ vehicle_id: vid, ...user, origin: info.origin, project: info.project }, photo);
+    setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km);
+    setForm({ start_at: local(r.trip.start_at), destination: "", via: "", company: "", trip_type: lists.trip_types[0] || "", account: lists.accounts[1] || "", doc_no: "" });
+  });
+  const saveStart = () => run(async () => {
+    const p = { start_odo: odo, start_at: form.start_at || null, destination: form.destination, origin: info.origin, project: info.project };
+    if (personal) Object.assign(p, { via: form.via, company: form.company, trip_type: form.trip_type, account: form.account, doc_no: form.doc_no });
+    setTrip(await api.patchTrip(trip.id, p)); setAi(null);
+  });
+  const end = (photo) => run(async () => {
+    const r = await api.endTrip(trip.id, photo);
+    setTrip(r.trip); setAi(r.ai); setOdo(r.ai.odo_km);
+    setForm((f) => ({ ...f, end_at: local(r.trip.end_at) }));
+  });
+
+  const distance = odo != null && trip?.start_odo != null ? odo - trip.start_odo : null;
+  const timeWrong = form.end_at && form.start_at && form.end_at < form.start_at;
+  const autoFuel = Math.max(distance || 0, 0) * rate;
+  const saveEnd = () => run(async () => {
+    const p = { end_odo: odo, end_at: form.end_at || null };
+    if (personal) Object.assign(p, { toll: form.toll, parking: form.parking, daily_allowance: form.daily_allowance,
+      holiday_pay: form.holiday_pay, other_cost: form.other_cost, fuel_manual: manualFuel ? form.fuel_manual ?? 0 : null });
+    else Object.assign(p, { fuel_liter: form.fuel_liter, fuel_amount: form.fuel_amount, card_type: form.fuel_amount ? form.card_type || "법인" : null });
+    setTrip(await api.patchTrip(trip.id, p)); setSaved(true);
+  });
+  const reset = () => { setTrip(null); setAi(null); setOdo(null); setForm({}); setSaved(false); setManualFuel(false); setError(null); };
 
   return (
     <div className="m-page">
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1 style={{ fontSize: 24, lineHeight: "32px" }}>운행 기록</h1><Link to="/" style={{ fontSize: 14 }}>처음으로</Link>
+        <h1 style={{ fontSize: 24, lineHeight: "32px" }}>운행 기록</h1>
+        <div style={{ display: "flex", gap: 16, fontSize: 14 }}><Link to="/me/reservations">예약</Link><Link to="/">처음으로</Link></div>
       </header>
 
       {step === "start" && (
-        <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <label className="field">차량<select className="inp" value={vid} onChange={(e) => setVid(e.target.value)}>
-            <option value="">차량 선택</option>
-            {vehicles.map((v) => <option key={v.id} value={v.id}>{v.kind === "corporate" ? "[법인]" : "[개인]"} {v.plate} {v.model}</option>)}
-          </select></label>
-          <label className="field">이름<input className="inp" value={user.user_name} onChange={(e) => setUser({ ...user, user_name: e.target.value })} /></label>
-          <label className="field">부서<input className="inp" value={user.dept} onChange={(e) => setUser({ ...user, dept: e.target.value })} /></label>
-        </section>
-      )}
-      {(step === "confirmStart" || step === "confirmEnd") && ai && !ai.saved && (
         <>
-          <OdoConfirm title={step === "confirmStart" ? "출발 계기판" : "도착 계기판"} ai={ai} value={odo} setValue={setOdo} />
-          {step === "confirmStart" && <section className="glass"><label className="field">목적지<input className="inp" value={dest} onChange={(e) => setDest(e.target.value)} /></label></section>}
+          <Tabs value={kind} onChange={(k) => { setKind(k); setVid(""); }} items={[["corporate", "법인차량"], ["personal", "개인차량"]]} />
+          <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <Field label="이름" hint="조직도 API 연동 전 · 직접 입력">
+              <input className="inp" list="people" value={user.user_name} onChange={(e) => {
+                const p = people.find((x) => x.name === e.target.value);
+                setUser({ user_name: e.target.value, dept: p ? p.dept : user.dept });
+              }} />
+              <datalist id="people">{people.map((p) => <option key={p.name} value={p.name}>{p.dept}</option>)}</datalist>
+            </Field>
+            <Field label="부서"><input className="inp" value={user.dept} onChange={(e) => setUser({ ...user, dept: e.target.value })} /></Field>
+            <Field label="차량">
+              <select className="inp" value={vid} onChange={(e) => setVid(e.target.value)}>
+                <option value="">{myCars.length ? "차량 선택" : personal ? "등록된 개인차량 없음" : "차량 없음"}</option>
+                {myCars.map((v) => <option key={v.id} value={v.id}>{v.plate} {v.model}</option>)}
+              </select>
+            </Field>
+            {personal && !newCar && <button className="btn btn-s m-btn" onClick={() => setNewCar({ plate: "", model: "" })}>개인차량 등록</button>}
+            {personal && newCar && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 12, borderTop: "1px solid var(--blue-200)" }}>
+                <Field label="차량 번호"><input className="inp" value={newCar.plate} placeholder="예: 34나5678" onChange={(e) => setNewCar({ ...newCar, plate: e.target.value })} /></Field>
+                <Field label="차종"><input className="inp" value={newCar.model} placeholder="예: 아반떼" onChange={(e) => setNewCar({ ...newCar, model: e.target.value })} /></Field>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button className="btn btn-s m-btn" onClick={() => setNewCar(null)}>취소</button>
+                  <button className="btn btn-p m-btn" disabled={busy || !newCar.plate.trim() || !newCar.model.trim()} onClick={addCar}>등록</button>
+                </div>
+              </div>
+            )}
+            <Field label="출발지"><input className="inp" value={info.origin} onChange={(e) => setInfo({ ...info, origin: e.target.value })} /></Field>
+            <Field label="프로젝트" hint="프로젝트 API 연동 전 · 임시 목록">
+              <select className="inp" value={info.project} onChange={(e) => setInfo({ ...info, project: e.target.value })}>
+                <option value="">선택 안 함</option>
+                {projects.map((p) => <option key={p.code} value={p.name}>{p.name}</option>)}
+              </select>
+            </Field>
+          </section>
         </>
       )}
-      {step === "driving" && <section className="glass"><h2>운행 중</h2><p style={{ margin: "8px 0 0" }}>출발 ODO {fmt(trip.start_odo)} km · {trip.destination || "목적지 없음"}</p></section>}
-      {ai?.saved && (
-        <section className="glass" style={{ textAlign: "center" }}>
-          <h2>저장했어요</h2>
-          <p style={{ fontSize: 30, fontWeight: 600, color: "var(--brand)", margin: "12px 0" }}>{fmt(trip.distance)} km</p>
-          {trip.warnings?.map((w) => <p key={w.code} style={{ margin: "4px 0" }}><span className={`badge ${w.level}`}>{w.message}</span></p>)}
+
+      {step === "confirmStart" && (
+        <>
+          <OdoConfirm title="출발 계기판" ai={ai} value={odo} setValue={setOdo} photo={trip.start_photo} takenAt={trip.photo_taken_at} showTaken={personal} />
+          <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <Field label="출발 일시"><input className="inp" type="datetime-local" value={form.start_at || ""} onChange={set("start_at")} /></Field>
+            <Field label={personal ? "도착지" : "목적지"}><input className="inp" value={form.destination || ""} onChange={set("destination")} placeholder="예: (주)한화 아산" /></Field>
+            {personal && (
+              <>
+                <Field label="경유지 (해당 시)"><input className="inp" value={form.via || ""} onChange={set("via")} /></Field>
+                <Field label="업체명"><select className="inp" value={form.company || ""} onChange={set("company")}>
+                  <option value="">선택</option>{lists.companies.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+                  <Field label="외근/출장"><select className="inp" value={form.trip_type || ""} onChange={set("trip_type")}>
+                    {lists.trip_types.map((c) => <option key={c} value={c}>{label(c)}</option>)}</select></Field>
+                  <Field label="계정과목"><select className="inp" value={form.account || ""} onChange={set("account")}>
+                    {lists.accounts.map((c) => <option key={c} value={c}>{label(c)}</option>)}</select></Field>
+                </div>
+                <Field label="업무 문서번호"><input className="inp" value={form.doc_no || ""} onChange={set("doc_no")} placeholder="예: 출장-2026-123" /></Field>
+              </>
+            )}
+          </section>
+        </>
+      )}
+
+      {step === "driving" && (
+        <section className="glass">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h2>운행 중</h2><span className="badge info">운행 중</span></div>
+          <p style={{ margin: "12px 0 0" }}>{trip.plate} {trip.model}</p>
+          <p style={{ margin: "4px 0 0", color: "var(--text-muted)" }}>출발 ODO {fmt(trip.start_odo)} km · {trip.origin || "출발지"} → {trip.destination || "목적지 없음"}</p>
         </section>
       )}
+
+      {step === "confirmEnd" && ai && (
+        <>
+          <OdoConfirm title="도착 계기판" ai={ai} value={odo} setValue={setOdo} photo={trip.end_photo} takenAt={trip.end_photo_taken_at} showTaken={personal} />
+          <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <Field label="도착 일시"><input className={`inp ${timeWrong ? "error" : ""}`} type="datetime-local" value={form.end_at || ""} onChange={set("end_at")} /></Field>
+            {timeWrong && <p role="alert" className="badge bad" style={{ margin: 0 }}>도착 시각이 출발 시각보다 빨라요</p>}
+            <div>
+              <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>{fmt(odo)} − {fmt(trip.start_odo)} =</p>
+              <p style={{ margin: "4px 0 0", fontSize: 30, fontWeight: 600, color: distance != null && distance <= 0 ? "var(--bad-fg)" : "var(--brand)" }}>{fmt(distance)} km</p>
+              {distance != null && distance < 0 && <span className="badge bad">도착 ODO가 출발보다 작아요 · 다시 확인해 주세요</span>}
+              {distance === 0 && <span className="badge warn">운행거리가 0km예요 · 같은 사진인지 확인해 주세요</span>}
+            </div>
+          </section>
+          <section className="glass" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <h2>{personal ? "경비" : "주유 (주유했을 때만)"}</h2>
+            {personal ? (
+              <>
+                <Tabs value={manualFuel ? "m" : "a"} onChange={(k) => setManualFuel(k === "m")} items={[["a", `유류비 자동 (${rate}원/km)`], ["m", "유류비 직접 입력"]]} />
+                {manualFuel ? <Money label="유류비" value={form.fuel_manual} onChange={set("fuel_manual")} />
+                            : <p style={{ margin: 0 }}>유류환산 <b>{fmt(autoFuel)}원</b> <span style={{ color: "var(--text-muted)", fontSize: 14 }}>({fmt(Math.max(distance || 0, 0))}km × {rate}원)</span></p>}
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+                  <Money label="통행료" value={form.toll} onChange={set("toll")} />
+                  <Money label="주차요금" value={form.parking} onChange={set("parking")} />
+                  <Money label="일비" value={form.daily_allowance} onChange={set("daily_allowance")} />
+                  <Money label="휴일 근무" value={form.holiday_pay} onChange={set("holiday_pay")} />
+                  <Money label="기타" value={form.other_cost} onChange={set("other_cost")} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+                  <Field label="주유량 (ℓ)"><input className="inp num" inputMode="decimal" value={form.fuel_liter ?? ""} placeholder="0"
+                    onChange={(e) => set("fuel_liter")(e.target.value === "" ? null : Math.max(0, Number(e.target.value.replace(/[^\d.]/g, ""))))} /></Field>
+                  <Money label="주유 금액" value={form.fuel_amount} onChange={set("fuel_amount")} />
+                </div>
+                <Tabs value={form.card_type || "법인"} onChange={set("card_type")} items={[["법인", "법인카드"], ["개인", "개인카드"]]} />
+              </>
+            )}
+          </section>
+        </>
+      )}
+
+      {step === "saved" && (
+        <section className="glass" style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
+          <h2>저장했어요</h2>
+          <p style={{ fontSize: 30, fontWeight: 600, color: "var(--brand)", margin: "4px 0" }}>{fmt(trip.distance)} km</p>
+          {trip.fuel_cost != null && <p style={{ margin: 0 }}>유류비 {fmt(trip.fuel_cost)}원</p>}
+          {trip.warnings?.length === 0 && <span className="badge ok">이상 없음 · 관리자 확인 대기</span>}
+          {trip.warnings?.map((w) => <span key={w.code} className={`badge ${w.level}`}>{w.message}</span>)}
+        </section>
+      )}
+
       {error && <p role="alert" className="bad" style={{ padding: 12, borderRadius: 12, margin: 0 }}>{error}</p>}
 
       <div className="m-bottom"><div>
         {step === "start" && <PhotoButton label="출발 계기판 촬영 · 업로드" onPick={start} busy={busy} disabled={!vid || !user.user_name} />}
-        {step === "confirmStart" && <button className="btn btn-p m-btn" disabled={busy || !odo} onClick={saveStart}>확인하고 운행 시작</button>}
+        {step === "confirmStart" && <>
+          <PhotoButton secondary label="다시 찍기" onPick={(f) => { reset(); start(f); }} busy={busy} />
+          <button className="btn btn-p m-btn" disabled={busy || !odo} onClick={saveStart}>확인하고 운행 시작</button>
+        </>}
         {step === "driving" && <PhotoButton label="도착 계기판 촬영 · 업로드" onPick={end} busy={busy} />}
-        {step === "confirmEnd" && !ai?.saved && <button className="btn btn-p m-btn" disabled={busy || !odo} onClick={saveEnd}>확인하고 저장</button>}
-        {ai?.saved && <button className="btn btn-s m-btn" onClick={() => { setTrip(null); setAi(null); setOdo(null); setDest(""); }}>새 운행</button>}
+        {step === "confirmEnd" && <>
+          <PhotoButton secondary label="다시 찍기" onPick={end} busy={busy} />
+          <button className="btn btn-p m-btn" disabled={busy || !odo} onClick={saveEnd}>확인하고 저장</button>
+        </>}
+        {step === "saved" && <button className="btn btn-s m-btn" onClick={reset}>새 운행</button>}
       </div></div>
     </div>
   );
