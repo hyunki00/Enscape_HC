@@ -49,6 +49,11 @@ def personal_expense(user_name, dept, trips, rate: int) -> bytes:
         ws[f"I{r}"] = max(t.distance or 0, 0)
         ws[f"K{r}"] = t.toll or 0
         ws[f"L{r}"] = t.parking or 0
+        ws[f"M{r}"] = t.daily_allowance or 0
+        ws[f"N{r}"] = t.holiday_pay or 0
+        ws[f"O{r}"] = t.other_cost or 0
+        if t.fuel_manual is not None:              # 유류비를 직접 입력했으면 수식 대신 그 값 (한 번만 합산되게)
+            ws[f"J{r}"] = t.fuel_manual
         ws[f"Q{r}"] = t.project
         ws[f"R{r}"] = t.memo
     return _save(wb)

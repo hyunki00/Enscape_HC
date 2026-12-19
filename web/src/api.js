@@ -18,19 +18,19 @@ const qs = (p = {}) => { const s = new URLSearchParams(Object.entries(p).filter(
 export const api = {
   health: () => req("/api/health"),
 
-  // ── 차량 [팀원] ──
+  // ── 차량 [우정] ──
   vehicles: (kind) => req(`/api/vehicles${qs({ kind })}`),
   createVehicle: (v) => req("/api/vehicles", json("POST", v)),
   updateVehicle: (id, v) => req(`/api/vehicles/${id}`, json("PUT", v)),
   deleteVehicle: (id) => req(`/api/vehicles/${id}`, { method: "DELETE" }),
 
-  // ── 예약 [우정] ──
+  // ── 예약 [A] ──
   reservations: (p) => req(`/api/reservations${qs(p)}`),
   createReservation: (r) => req("/api/reservations", json("POST", r)),
   updateReservation: (id, r) => req(`/api/reservations/${id}`, json("PUT", r)),
   cancelReservation: (id) => req(`/api/reservations/${id}`, { method: "DELETE" }),
 
-  // ── 운행 기록 [우정, 목록 · 상세 · 수정 · 확인은 팀원도 사용] ──
+  // ── 운행 기록 [A, 목록 · 상세 · 수정 · 확인은 우정도 사용] ──
   trips: (p) => req(`/api/trips${qs(p)}`),
   trip: (id) => req(`/api/trips/${id}`),
   startTrip: (fields, photo) => {
@@ -43,7 +43,7 @@ export const api = {
   patchTrip: (id, p) => req(`/api/trips/${id}`, json("PATCH", p)),
   confirmTrip: (id, ok = true) => req(`/api/trips/${id}/confirm${qs({ confirmed: ok })}`, { method: "POST" }),
 
-  // ── 사진 · 엑셀 [팀원] ──
+  // ── 사진 · 엑셀 [우정] ──
   photoUrl: (name) => (name ? `${BASE}/api/photos/${name}` : null),
   exportCorporate: (p) => `${BASE}/api/export/corporate${qs(p)}`,
   exportPersonal: (p) => `${BASE}/api/export/personal${qs(p)}`,

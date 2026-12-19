@@ -65,6 +65,10 @@ class Trip(Base):
     company: Mapped[str | None] = mapped_column(String(80))            # 업체명
     toll: Mapped[int | None] = mapped_column(Integer)
     parking: Mapped[int | None] = mapped_column(Integer)
+    daily_allowance: Mapped[int | None] = mapped_column(Integer)      # 일비
+    holiday_pay: Mapped[int | None] = mapped_column(Integer)          # 휴일 근무
+    other_cost: Mapped[int | None] = mapped_column(Integer)           # 기타
+    fuel_manual: Mapped[int | None] = mapped_column(Integer)          # 유류비 직접 입력 (있으면 자동환산 대신 씀 · 엑셀 J열 덮어씀)
     doc_no: Mapped[str | None] = mapped_column(String(40))             # 업무 문서번호 (엑셀 열 없음, 상세 화면에서)
     photo_taken_at: Mapped[datetime | None] = mapped_column(DateTime)  # 사진 촬영 시각 (EXIF). 없으면 None = 미확인
     memo: Mapped[str | None] = mapped_column(Text)

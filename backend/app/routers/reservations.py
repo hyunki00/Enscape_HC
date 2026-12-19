@@ -1,4 +1,4 @@
-"""법인차량 예약 (겹침 방지). [담당: 우정]"""
+"""법인차량 예약 (겹침 방지). [담당: A]"""
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException

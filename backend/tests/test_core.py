@@ -68,3 +68,16 @@ def test_flow_and_excel():
     ws = load_workbook(io.BytesIO(x.content)).active
     assert ws["A1"].value.startswith("업무용 차량 운행기록부 (12가3456")
     assert (ws["G5"].value, ws["H5"].value, ws["I5"].value) == (25086, 25214, 128)
+
+
+def test_personal_expense_excel():
+    v = c.post("/api/vehicles", json={"plate": "34나5678", "model": "아반떼", "kind": "personal", "owner": "김사원"}).json()
+    s = c.post("/api/trips/start", data={"vehicle_id": v["id"], "user_name": "김사원", "dept": "설비팀"},
+               files={"photo": ("c.png", png("green"), "image/png")}).json()
+    tid = s["trip"]["id"]
+    c.post(f"/api/trips/{tid}/end", files={"photo": ("d.png", png("white"), "image/png")})
+    c.patch(f"/api/trips/{tid}", json={"start_odo": 25086, "end_odo": 25214, "toll": 2400, "daily_allowance": 10000})
+    x = c.get("/api/export/personal", params={"user": "김사원", "dept": "설비팀"})
+    ws = load_workbook(io.BytesIO(x.content)).worksheets[0]
+    assert (ws["I10"].value, ws["K10"].value, ws["M10"].value) == (128, 2400, 10000)
+    assert ws["J10"].value == "=$R$6*I10" and ws["R6"].value == 190      # 유류환산은 양식 수식 그대로 → 128 × 190 = 24,320

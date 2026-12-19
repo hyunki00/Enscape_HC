@@ -1,4 +1,4 @@
-"""운행 기록: 사진 · AI · 시작 · 종료 · 수정 · 확인 · 목록. [담당: 우정 — 직원 흐름 / 목록 · 확인 API는 팀원과 공유]"""
+"""운행 기록: 사진 · AI · 시작 · 종료 · 수정 · 확인 · 목록. [담당: A — 직원 흐름 / 목록 · 확인 · 수정 API는 우정도 사용]"""
 import hashlib
 import uuid
 from datetime import datetime
@@ -91,6 +91,10 @@ class TripPatch(BaseModel):
     company: str | None = None
     toll: int | None = None
     parking: int | None = None
+    daily_allowance: int | None = None
+    holiday_pay: int | None = None
+    other_cost: int | None = None
+    fuel_manual: int | None = None
     doc_no: str | None = None
     memo: str | None = None
 
@@ -121,7 +125,8 @@ def _trip_out(s, t: Trip) -> dict:
     v = s.get(Vehicle, t.vehicle_id)
     return row(t, distance=t.distance, plate=v.plate, model=v.model,
                 warnings=rules.check_trip(t, same_car, prev.end_odo if prev else None),
-                fuel_cost=rules.fuel_cost(t.distance, config.FUEL_RATE) if t.kind == "personal" else None)
+                fuel_cost=(t.fuel_manual if t.fuel_manual is not None else rules.fuel_cost(t.distance, config.FUEL_RATE))
+                if t.kind == "personal" else None)
 
 
 def trips_query(s, kind=None, vehicle_id=None, user=None, date_from=None, date_to=None):

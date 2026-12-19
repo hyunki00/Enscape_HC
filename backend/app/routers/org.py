@@ -1,4 +1,4 @@
-"""조직도 · 프로젝트 (API 명세를 받으면 교체). [담당: 우정]"""
+"""조직도 · 프로젝트 (API 명세를 받으면 교체). [담당: A]"""
 from fastapi import APIRouter
 
 router = APIRouter()

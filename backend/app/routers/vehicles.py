@@ -1,4 +1,4 @@
-"""법인 · 개인 차량. [담당: 팀원 — 관리자 차량 관리]"""
+"""법인 · 개인 차량. [담당: 우정 — 관리자 차량 관리]"""
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
