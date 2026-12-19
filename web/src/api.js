@@ -47,6 +47,22 @@ export const api = {
   photoUrl: (name) => (name ? `${BASE}/api/photos/${name}` : null),
   exportCorporate: (p) => `${BASE}/api/export/corporate${qs(p)}`,
   exportPersonal: (p) => `${BASE}/api/export/personal${qs(p)}`,
+  // 관리자 다운로드: JSON 오류를 화면에 표시하고 성공한 XLSX만 저장.
+  downloadExcel: async (url, fallbackName) => {
+    const res = await fetch(url);
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({}));
+      throw new Error(typeof error.detail === "string" ? error.detail : `엑셀 다운로드 실패 (${res.status})`);
+    }
+    const header = res.headers.get("Content-Disposition") || "";
+    const encoded = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    let name = fallbackName;
+    if (encoded) { try { name = decodeURIComponent(encoded); } catch {} }
+    const objectUrl = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = objectUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  },
 };
 
 // 경고 등급 → 배지 클래스 (서버 rules.py의 level과 같음)

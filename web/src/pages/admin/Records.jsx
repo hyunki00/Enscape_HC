@@ -7,9 +7,10 @@ const KINDS = [["", "전체"], ["corporate", "법인차량"], ["personal", "개�
 // 기록 상태 배지: 가장 심한 경고 > 미확인 > 확인
 function statusBadge(t) {
   const w = t.warnings.find((x) => x.level === "bad") || t.warnings.find((x) => x.level === "warn");
-  if (w) return <span className={`badge ${w.level}`} title={w.message}>{w.message.split(" (")[0].slice(0, 10)}</span>;
-  if (t.status === "driving") return <span className="badge info">운행 중</span>;
-  return t.confirmed ? <span className="badge ok">확인</span> : <span className="badge warn">미확인</span>;
+  return <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+    {t.status === "driving" ? <span className="badge info">운행 중</span> : t.confirmed ? <span className="badge ok">확인</span> : <span className="badge warn">미확인</span>}
+    {w && <span className={`badge ${w.level}`} title={w.message}>{w.level === "bad" ? "이상" : "경고"}</span>}
+  </div>;
 }
 
 export default function Records() {
@@ -17,10 +18,49 @@ export default function Records() {
   const [trips, setTrips] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [error, setError] = useState(null);
-
-  useEffect(() => { api.vehicles().then(setVehicles).catch(() => {}); }, []);
+  const [downloadError, setDownloadError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [person, setPerson] = useState("");
+  const [rate, setRate] = useState(190);
+  const [showStats, setShowStats] = useState(false);
+  const [allPeople, setAllPeople] = useState([]);
   useEffect(() => {
-    api.trips({ ...f, date_to: f.date_to && `${f.date_to}T23:59` }).then(setTrips).catch((e) => setError(e.message));
+    api.health().then((h) => setRate(h.fuel_rate)).catch(() => {});
+    api.trips({ kind: "personal" }).then(setAllPeople).catch(() => {});
+  }, []);
+  const people = [...new Map(allPeople.filter((t) => t.status === "done").map(t => [JSON.stringify([t.user_name, t.dept || ""]), t])).values()];
+  const selectedVehicle = vehicles.find((v) => String(v.id) === String(f.vehicle_id));
+  const filteredVehicles = vehicles.filter((v) => !f.kind || v.kind === f.kind);
+  const endExclusive = (d) => {
+    if (!d) return "";
+    const day = new Date(d + "T00:00:00Z");
+    day.setUTCDate(day.getUTCDate() + 1);
+    return day.toISOString().slice(0, 10) + "T00:00";
+  };
+  const download = async (kind) => {
+    setDownloadError("");
+    let url;
+    if (kind === "corporate") {
+      if (selectedVehicle?.kind !== "corporate") return setDownloadError("법인차량을 먼저 선택해 주세요.");
+      url = api.exportCorporate({ vehicle_id: selectedVehicle.id, date_from: f.date_from, date_to: f.date_to, user: f.user });
+    } else {
+      if (!person) return setDownloadError("개인경비 정산 대상 사원을 선택해 주세요.");
+      if (rate === "" || !Number.isInteger(Number(rate)) || Number(rate) < 0) return setDownloadError("유류비 단가는 0 이상의 정수로 입력해 주세요.");
+      const [user, dept] = JSON.parse(person);
+      url = api.exportPersonal({ user, dept, rate, date_from: f.date_from, date_to: f.date_to, vehicle_id: selectedVehicle?.kind === "personal" ? selectedVehicle.id : "" });
+    }
+    setDownloading(true);
+    try { await api.downloadExcel(url, kind === "corporate" ? "운행기록부.xlsx" : "개인경비.xlsx"); }
+    catch (e) { setDownloadError(e.message); } finally { setDownloading(false); }
+  };
+
+  useEffect(() => { api.vehicles().then(setVehicles).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    let active = true;
+    setError(null); setTrips(null); setDownloadError("");
+    if (f.date_from && f.date_to && f.date_from > f.date_to) { setError("종료일은 시작일 이후여야 해요."); return; }
+    api.trips({ ...f, date_to: endExclusive(f.date_to) }).then((data) => active && setTrips(data)).catch((e) => active && setError(e.message));
+    return () => { active = false; };
   }, [f]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
@@ -29,9 +69,8 @@ export default function Records() {
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginTop: 16 }}>
         <h1>운행 기록</h1>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <a className="btn btn-s" href={api.exportPersonal({ user: f.user, date_from: f.date_from, date_to: f.date_to })}>개인차량 경비 정산서</a>
-          <a className="btn btn-p" href={f.vehicle_id ? api.exportCorporate({ vehicle_id: f.vehicle_id, date_from: f.date_from, date_to: f.date_to }) : undefined}
-             aria-disabled={!f.vehicle_id} onClick={(e) => !f.vehicle_id && (e.preventDefault(), alert("운행기록부는 차량을 먼저 골라 주세요"))}>운행기록부 엑셀</a>
+          <button className="btn btn-s" onClick={() => setShowStats(!showStats)}>{showStats ? "운영 통계 닫기" : "운영 통계"}</button>
+          <button className="btn btn-p" disabled={downloading || !trips || selectedVehicle?.kind !== "corporate"} onClick={() => download("corporate")}>운행기록부 엑셀</button>
         </div>
       </div>
 
@@ -40,7 +79,7 @@ export default function Records() {
           <div className="field"><span>구분</span>
             <div role="tablist" style={{ display: "inline-flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--blue-100)" }}>
               {KINDS.map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={f.kind === k} onClick={() => setF({ ...f, kind: k })}
+                <button key={k} role="tab" aria-selected={f.kind === k} onClick={() => setF({ ...f, kind: k, vehicle_id: "" })}
                   style={{ height: 32, padding: "0 14px", border: 0, borderRadius: 9, font: "inherit", fontSize: 13, fontWeight: 650, cursor: "pointer",
                     background: f.kind === k ? "var(--brand)" : "transparent", color: f.kind === k ? "#fff" : "var(--text-title)" }}>{label}</button>
               ))}
@@ -49,7 +88,7 @@ export default function Records() {
           <label className="field">차량
             <select className="inp" value={f.vehicle_id} onChange={set("vehicle_id")}>
               <option value="">전체 차량</option>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} {v.model}</option>)}
+              {filteredVehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} {v.model}</option>)}
             </select>
           </label>
           <label className="field">사용자<input className="inp" value={f.user} onChange={set("user")} placeholder="이름 또는 부서" /></label>
@@ -61,6 +100,8 @@ export default function Records() {
           </label>
         </div>
 
+        {selectedVehicle?.kind !== "corporate" && <p style={{ color: "var(--text-muted)", fontSize: 14 }}>법인차량 운행기록부는 차량을 선택하면 내려받을 수 있어요.</p>}
+        {downloadError && <p role="alert" style={{ color: "var(--bad-fg)" }}>{downloadError}</p>}
         <div className="table-box" style={{ marginTop: 20 }}>
           <table className="t">
             <thead><tr>
@@ -87,6 +128,46 @@ export default function Records() {
           {error && <p className="empty" style={{ color: "var(--bad-fg)" }}>{error}</p>}
         </div>
       </section>
+      <section className="glass" style={{ marginTop: 24 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <h2>개인차량 경비 정산서</h2>
+          <button className="btn btn-p" disabled={downloading || !trips || !person} onClick={() => download("personal")}>{downloading ? "처리 중…" : "엑셀 다운로드"}</button>
+        </div>
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 16 }}>
+          <label className="field">정산 사원<select className="inp" value={person} onChange={(e) => setPerson(e.target.value)}>
+            <option value="">선택해 주세요</option>
+            {people.map((t) => <option key={JSON.stringify([t.user_name, t.dept || ""])} value={JSON.stringify([t.user_name, t.dept || ""])}>{t.user_name} · {t.dept || "부서 없음"}</option>)}
+          </select></label>
+          <label className="field">유류비 단가 (원/km)<input className="inp" type="number" min="0" step="1" value={rate} onChange={(e) => setRate(e.target.value)} /></label>
+        </div>
+        {downloadError && <p role="alert" style={{ color: "var(--bad-fg)" }}>{downloadError}</p>}
+      </section>
+      {showStats && <Stats trips={trips || []}/>}
     </>
   );
+}
+
+
+function Stats({ trips }) {
+  const done = trips.filter((t) => t.status === "done");
+  const byVehicle = new Map();
+  for (const t of done) {
+    const v = byVehicle.get(t.vehicle_id) || { name: t.plate + " " + t.model, count: 0, km: 0, liters: 0, amount: 0, invalid: 0 };
+    v.count++;
+    if (t.distance == null || t.distance < 0) v.invalid++;
+    else v.km += t.distance;
+    v.liters += Math.max(t.fuel_liter || 0, 0);
+    v.amount += Math.max(t.fuel_amount || 0, 0);
+    byVehicle.set(t.vehicle_id, v);
+  }
+  const rows = [...byVehicle.values()];
+  return <section className="glass" style={{ marginTop: 24 }}>
+    <h2>차량별 운영 통계 (현재 조회 조건)</h2>
+    <div style={{ display: "flex", gap: 32, flexWrap: "wrap", margin: "18px 0" }}>
+      {[["완료 운행", fmt(done.length) + "건"], ["총 주행거리", fmt(rows.reduce((a,v) => a+v.km,0))+" km"], ["주유 금액", fmt(rows.reduce((a,v)=>a+v.amount,0))+"원"]].map(([label,value]) => <div key={label}><div style={{ color: "var(--text-muted)" }}>{label}</div><h2 style={{ marginTop: 4 }}>{value}</h2></div>)}
+    </div>
+    <div className="table-box"><table className="t"><thead><tr><th>차량</th><th className="num">운행</th><th className="num">거리(km)</th><th className="num">주유(L)</th><th className="num">금액(원)</th><th className="num">거리 확인 필요</th></tr></thead>
+    <tbody>{rows.map((v,i) => <tr key={i}><td>{v.name}</td><td className="num">{fmt(v.count)}</td><td className="num">{fmt(v.km)}</td><td className="num">{fmt(v.liters)}</td><td className="num">{fmt(v.amount)}</td><td className="num">{fmt(v.invalid)}</td></tr>)}</tbody></table>
+    {!rows.length && <p className="empty">완료한 운행 기록이 없습니다</p>}</div>
+  </section>;
 }
