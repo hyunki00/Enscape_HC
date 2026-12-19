@@ -149,11 +149,12 @@ backend/
   app/routers/       기능별 API (담당은 §1-1)
     trips.py         운행 기록 · 사진 · AI 판독 · 시작/종료/수정/확인 · 목록
     reservations.py  예약 (겹침 409)
-    org.py           조직도 · 프로젝트 (임시)
+    org.py           조직도 · 프로젝트 · 선택 목록 · ERP 차량 가져오기 (ERP 없으면 임시)
     vehicles.py      차량 CRUD
     exports.py       엑셀 다운로드
   app/common.py      공용 도우미 (row, not_found)
   app/ai.py          AI 호출은 여기 한 곳뿐 (openai | agent | mock)
+  app/erp.py         해커톤 ERP 호출은 여기 한 곳뿐 (5분 메모리 캐시, 실패 시 None)
   app/rules.py       검증 규칙 · 예약 겹침 · 유류비 계산
   app/excel.py       회사 양식 채우기
   app/db.py          표: vehicles · trips · reservations
@@ -193,11 +194,11 @@ ID는 팀 관리용(공식 번호 아님). 상태: ✅ 동작 확인 · 🟡 일
 | ID | 기능 | 상태 | 메모 |
 |---|---|---|---|
 | M-01 | 법인차량 목록 선택 / 개인차량 번호 · 차종 직접 등록 | ✅ | 모바일 '개인차량' 탭 → '개인차량 등록' |
-| M-02 | 조직도 API로 이름 · 부서 조회 | ✅ | 이름 자동완성 → 부서 자동 채움. `GET /api/org/users`는 **임시 데이터**(화면에 표시) |
+| M-02 | 조직도 API로 이름 · 부서 조회 | ✅ | ERP `/org-chart` → 이름 자동완성 → 부서 자동 채움. ERP 안 되면 임시 데이터(화면에 표시) |
 | M-03 | 출발지 · 목적지, 개인차량은 경유지 · 업체 · 업무 문서번호 | ✅ | 업체 · 외근/출장 · 계정과목은 `GET /api/lists`(개인경비 양식 '목록' 시트) 드롭다운 |
 | M-04 | 출발 일시 자동(수정 가능) · 촬영/업로드 · AI ODO 확인 · 수정 후 시작 | ✅ | `accept="image/*"`라 휴대폰이 카메라/앨범 고르게 함 |
 | M-05 | 도착 일시 · 사진 · AI · 거리 계산 · 저장 | ✅ | 도착 일시 수정, 시간 역전 · 거리 0/음수 즉시 경고 |
-| M-06 | 프로젝트 API 선택 | ✅ | `GET /api/projects` **임시 데이터**(화면에 표시) |
+| M-06 | 프로젝트 API 선택 | ✅ | ERP `/projects/search` 검색형(2자 이상). 비용 계정은 ERP `/expense-categories`(세부계정 → 적요) |
 | M-07 | 개인차량 유류비 · 통행료 (+주차 · 일비 · 휴일 · 기타) | ✅ | 유류비 자동(190원/km) 또는 직접 입력(`fuel_manual`). 금액 · ODO 음수는 서버에서 422 |
 | M-08 | 예약 조회 · 등록 · 변경 · 취소 · 예약자 확인 · 중복 방지 | ✅ | 휴대폰 '예약' 링크 → 같은 예약 화면(반응형, 시간표 가로 스크롤) |
 | M-09 | 개인차량 사진 촬영 시각(EXIF) vs 업로드 시각, 없으면 '미확인' | ✅ | `photo_taken_at` · `end_photo_taken_at`(EXIF), `start_uploaded_at` · `end_uploaded_at`(업로드) |
@@ -245,12 +246,19 @@ DB에 `oil_cycle_km`, `tire_cycle_km`만 있다. 발표에서 "구현 상태"를
 | `agent` | **AI 팀원 에이전트** 호출 (`AI_AGENT_URL`) |
 | `mock` | AI 없이 항상 '확인 필요' (화면 · DB · 엑셀 흐름 테스트용. 시연에서 실제 인식처럼 보이게 쓰지 말 것) |
 
-**AI 팀원 에이전트 연동 규격** (합의안 — 바뀌면 `_ask_agent()`와 이 절을 같이 고친다)
+**AI 팀원 에이전트 연동 규격** (팀원 저장소 `Inscape_Car_Distance`의 `agent/odometer_api.py` 기준 — 바뀌면 `_ask_agent()`와 이 절을 같이 고친다)
 ```
-POST {AI_AGENT_URL}   multipart/form-data, 필드 이름 image (JPEG, 긴 변 1,600px로 줄여서 보냄)
-성공: {"success": true,  "odometer_km": 25086, "message": null}
-실패: {"success": false, "odometer_km": null,  "message": "누적 주행거리 확인 필요"}
+POST {AI_AGENT_URL}   multipart/form-data, 필드 이름 photo (JPEG, 긴 변 1,600px로 줄여서 보냄)
+판독 성공:  200 {"success": true,  "odometer_km": 25086, "message": null}
+판독 보류:  200 {"success": false, "odometer_km": null,  "message": "누적 주행거리(ODO)를 확인하기 어렵습니다 … 다시 촬영해 주세요."}
+판독기 장애: 503 {"message": "ocr_unavailable"}  /  모델 출력 오류: 502  /  잘못된 업로드: 4xx
 ```
+- 에이전트는 **macOS 전용**(Apple Vision + OpenCV PP-OCRv3 + 거리 후보 분류기). 팀원 Mac에서 실행하고 같은 Wi-Fi에서 접속:
+  `.venv-cnn/bin/python -m agent.odometer_api --host 0.0.0.0 --port 9000` → 노트북 `.env`: `LLM_PROVIDER=agent`, `AI_AGENT_URL=http://<팀원 Mac IP>:9000/ai/odometer`
+  (기본 포트 8000은 우리 백엔드와 겹친다 → **9000**)
+- 배포 서버(Linux)에서는 돌 수 없다 → **배포 버전은 `openai`**, 에이전트는 노트북 시연용.
+- 에이전트는 사내 LLM을 쓰지 않는다 → **가산점 시연은 `openai` + 사내 LLM 주소**로 따로 보여 준다.
+- 팀원 측 개발용 사진 결과(교차검증): 정답 있는 10장 중 9장 일치, 흐린 5 · 11번은 판독 보류, 3번(51,728)은 보류.
 
 **15:00 사내 로컬 LLM으로 바꾸기** (코드 수정 없이 `.env`만)
 ```
@@ -341,7 +349,8 @@ LLM_REASONING_EFFORT=none
 - DB 컬럼을 추가하면 SQLite 파일은 자동으로 안 바뀐다 → 개발 중에는 `backend/data/app.db`를 지우고 서버 재시작(시드 다시 들어감).
 - `templates/`의 엑셀 원본은 수정하지 않는다. 양식 변경이 필요하면 코드에서 처리.
 - 문서에 없는 규칙을 임의로 정했으면 **README의 '정해 둔 규칙' 표에 적는다** (발표 때 밝혀야 함).
-- 조직도 · 프로젝트 API와 법인차량 전체 목록은 **아직 받지 못했다.** 임시 데이터로 개발하되 화면 · 발표에서 실제 연동처럼 말하지 않는다.
+- **해커톤 ERP API(13:39 공지)**: 조직도 · 프로젝트 검색 · 법인차량 · 비용 계정. `backend/app/erp.py` 한 곳에서만 부른다. 주소 · 키는 `.env`의 `ERP_BASE_URL` · `ERP_API_KEY`(헤더 `X-API-Key`).
+  ERP가 안 되면 자동으로 임시 데이터 → 화면에 '임시 데이터'로 표시. **조직도에 실제 직원 이름 → DB · 파일 · 로그에 저장 금지, 해커톤 외 사용 금지.** 응답 모양이 다르면 `python scripts/erp_peek.py` 출력(이름 가림)으로 `erp.py` 파서를 맞춘다.
 - 사용자 선택은 시연 모드일 뿐 인증이 아니다. 로그인 · 권한 기능은 만들지 않는다(필수 아님).
 
 ## 10. 보안 (해커톤 규칙)

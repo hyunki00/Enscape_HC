@@ -23,6 +23,8 @@
    | `LLM_MODEL` | 예: `gpt-4o-mini` |
    | `LLM_KEY` | 지금 쓰는 AI 키 |
    | `FUEL_RATE` | `190` |
+   | `ERP_BASE_URL` | 해커톤 ERP 주소 (공지된 trycloudflare 주소) |
+   | `ERP_API_KEY` | 해커톤 ERP 키 |
 
    사내 LLM(`192.168.51.238`)은 사내 Wi-Fi 안에서만 열려서 **배포 서버에서는 연결되지 않는다** → 사내 LLM 버전은 노트북에서 시연.
 
